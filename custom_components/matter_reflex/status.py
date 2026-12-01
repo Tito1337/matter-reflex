@@ -43,6 +43,7 @@ class StatusMonitor:
         self.changes = {}
         self.wake = asyncio.Event()
         self.lock = asyncio.Lock()
+        self.worker_refresh_pending = False
         self.unsubscribe = []
 
     def start(self):
@@ -268,7 +269,7 @@ class StatusMonitor:
                     self.wake.set()
             self.publish(updated)
 
-    async def refresh(self, client, *, wake_status=True):
+    async def refresh(self, client):
         async with self.lock:
             if client is not None and client is not self.client:
                 raise ReflexError("Matter client changed before status refresh")
@@ -285,7 +286,7 @@ class StatusMonitor:
                     # An identical ESPHome snapshot or a failed external check
                     # must still restart both fallbacks after native reads fail.
                     self.runtime.activity.wake.set()
-                    if wake_status:
+                    if not self.worker_refresh_pending:
                         self.wake.set()
             if generation != self.generation:
                 raise ReflexError("Matter connection changed during status refresh")
@@ -313,7 +314,11 @@ class StatusMonitor:
                     latest.pop("peers", None)
                 self.wake.set()
             self.publish(latest)
-            if wake_status and previously_confirmed and not self.confirmed:
+            if (
+                not self.worker_refresh_pending
+                and previously_confirmed
+                and not self.confirmed
+            ):
                 self.wake.set()
             return latest
 
@@ -365,12 +370,11 @@ class StatusMonitor:
             if route and (
                 force or not self.confirmed or self.readiness_poll() or self.peer_poll()
             ):
+                # Include lock-wait time: an external confirmation must not
+                # leave a redundant wake for a worker already requesting status.
+                self.worker_refresh_pending = True
                 try:
-                    # This loop recomputes its delay after the read; only
-                    # external refreshes need to wake it on confidence loss.
-                    latest = await self.refresh(
-                        self.client if self.online else None, wake_status=False
-                    )
+                    latest = await self.refresh(self.client if self.online else None)
                 except CHANNEL_ERRORS:
                     if not self.wake.is_set():
                         self.publish(None)
@@ -392,6 +396,8 @@ class StatusMonitor:
                         self.check_expiration = False
                         if not latest["active"]:
                             delay = LEASE_SECONDS + 1
+                finally:
+                    self.worker_refresh_pending = False
             try:
                 async with asyncio.timeout(delay):
                     await self.wake.wait()

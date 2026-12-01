@@ -397,3 +397,75 @@ async def test_native_loss_during_readiness_poll_does_not_repeat_status_immediat
     rt.channel.status.assert_awaited_once()
     await clock.advance(1)
     assert rt.channel.status.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("external_fails", [False, True])
+async def test_external_confirmation_does_not_wake_a_status_refresh_already_queued(
+    traffic,
+    external_fails,
+):
+    rt, clock = traffic.rt, traffic.clock
+    release = asyncio.Event()
+    calls = []
+
+    async def supplemental(_):
+        calls.append(clock.now)
+        if len(calls) == 2:
+            await release.wait()
+            if external_fails:
+                raise ReflexError("external confirmation failed")
+        elif len(calls) == 3:
+            raise ReflexError("scheduled refresh failed")
+        elif len(calls) >= 4:
+            await asyncio.Future()  # A redundant read would mask stale availability.
+        return dict(traffic.state)
+
+    rt.channel.status.side_effect = supplemental
+    await traffic.start()
+    traffic.wire.read_attribute.side_effect = ReflexError("native reads lost")
+    await clock.advance(295)
+    external = asyncio.create_task(rt.monitor.refresh(traffic.wire))
+    try:
+        await clock.settle()
+        assert calls == [0, 295]
+        # The scheduled poll becomes due while the external read holds the lock.
+        await clock.advance(5)
+        release.set()
+        if external_fails:
+            with pytest.raises(ReflexError, match="external confirmation failed"):
+                await external
+        else:
+            await external
+        await clock.settle()
+        assert calls == [0, 295, 300]
+        assert rt.status is None
+        await clock.advance(59)
+        assert calls == [0, 295, 300]
+        await clock.advance(1)
+        assert calls == [0, 295, 300, 360]
+    finally:
+        external.cancel()
+        await asyncio.gather(external, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_lifecycle_wake_during_pending_refresh_still_retries_immediately(traffic):
+    rt, clock = traffic.rt, traffic.clock
+    release = asyncio.Event()
+    calls = []
+
+    async def supplemental(_):
+        calls.append(clock.now)
+        if len(calls) == 2:
+            await release.wait()
+        return dict(traffic.state)
+
+    rt.channel.status.side_effect = supplemental
+    await traffic.start()
+    await clock.advance(300)
+    rt.monitor.reset(True)
+    release.set()
+    await clock.settle()
+    assert calls == [0, 300, 300]
+    assert rt.status is not None
