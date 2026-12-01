@@ -288,7 +288,7 @@ def main():
     takeover.add_argument(
         "--toggle-recovery",
         action="store_true",
-        help="test two native toggles with the lamp subscription delayed (direct mode)",
+        help="test native toggles with a delayed lamp subscription (standalone Thread, direct mode)",
     )
     takeover.add_argument(
         "--cold-boots",
@@ -364,6 +364,8 @@ def main():
         else:
             if args.cold_boots < 0:
                 parser.error("--cold-boots must be nonnegative")
+            if args.toggle_recovery and args.transport != "thread":
+                parser.error("--toggle-recovery requires --transport thread")
             if args.toggle_recovery and args.policy != "direct":
                 parser.error("--toggle-recovery requires --mode direct")
             prepare = Path(__file__).resolve().parent / "c6" / "prepare"

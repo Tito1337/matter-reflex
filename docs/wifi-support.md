@@ -1,6 +1,10 @@
 # Choose the networks for a XIAO ESP32-C6
 
-For a fresh XIAO, build [the network package](../examples/xiao-networks.yaml) from the same checkout as the Home Assistant integration. Create a device YAML beside it in `examples/`. Supply only the network credentials this board should use. The API key secures rule transfer in all three configurations.
+For a fresh XIAO ESP32-C6, choose the installation method below. The network credentials you include select the mode at build time. All three modes use an ESPHome API encryption key for rule transfer.
+
+**ESPHome Device Builder.** Copy the pinned device YAML to your ESPHome configuration directory and place the matching `partitions-ota.csv` beside it. In Home Assistant these files live in `/config/esphome/`. Keep both Git references in the YAML. They select the board package and its matching Reflex component. Edit the device name and keep only the credential lines for your chosen mode. [Device Builder YAML](../examples/xiao-networks-device-builder.yaml) · [Download the matching partition table](https://raw.githubusercontent.com/Tito1337/matter-reflex/04ab21f7705f553eee791f026ba776d8db8af1ca/examples/partitions-ota.csv)
+
+**Linux checkout.** Create a device YAML in `examples/` alongside the network package. This configuration builds the component from the same checkout as the Home Assistant integration.
 
 ```yaml
 packages:
@@ -22,9 +26,24 @@ substitutions:
 | Wi-Fi | `reflex_wifi_ssid` and `reflex_wifi_password` | Joins the LAN. An available border router provides access to Thread peers. |
 | Combined | All three | Joins the LAN and the existing Thread dataset and starts ESPHome's built-in border router on the XIAO. |
 
-Store the referenced values in `examples/secrets.yaml`. Obtain the active Thread dataset from the network your devices already use. ESPHome selects the interfaces at build time from the substitutions referenced by this node. All three profiles use the same two app slots on the 4 MB XIAO. Changing the selection requires installing a new build. For a commissioned board previously running standalone firmware, use the existing migration procedure before considering changes to its partition layout. [Obtaining the active dataset](../firmware/README.md#join-the-thread-network) · [Commissioned-board migration](../examples/README.md#upgrade-a-commissioned-standalone-board)
+Store the referenced values in `secrets.yaml` beside the device YAML. Obtain the active Thread dataset from the network your devices already use. ESPHome selects the interfaces at build time from the substitutions referenced by this node. All three profiles use the same two app slots on the 4 MB XIAO. Changing the selection requires installing a new build. For a commissioned board previously running standalone firmware, use the existing migration procedure before considering changes to its partition layout. [Obtaining the active dataset](../firmware/README.md#join-the-thread-network) · [Commissioned-board migration](../examples/README.md#upgrade-a-commissioned-standalone-board)
 
-Build the device from the repository root with `./dev esphome compile examples/hallway.yaml` (if you named the device file `hallway.yaml`). Flash the fresh board over USB. Read its onboarding code from the ESPHome log and commission it on-network onto the same Home Assistant Matter fabric as its sources and targets. Add the encrypted ESPHome device to HA and select it if Reflex asks for a rules channel. The board handles direct and fallback rules over its Matter sessions in every mode. [On-network commissioning](../firmware/README.md#pair-with-home-assistant)
+## Install and commission a fresh board
+
+1. In Device Builder, choose **Install** and flash the fresh XIAO over USB. From a checkout, build with `./dev esphome compile examples/hallway.yaml` (using your device filename) and flash the generated factory image over USB.
+2. Configure Matter Server to accept the board’s development attestation before pairing. For the matter.js server container, set `ENABLE_TEST_NET_DCL=true` and restart the server. This setting also admits other devices with test certificates. [Development attestation](../examples/README.md#commission-with-development-attestation)
+3. Open the ESPHome USB log. Once the board has joined its network, copy its **Manual pairing code**. On the Home Assistant web page, open the browser’s developer console and run this snippet. It commissions the board over its existing network connection.
+
+   ```js
+   const code = prompt("Enter the manual pairing code from the ESPHome USB log")
+   if (code) {
+     await document.querySelector("home-assistant").hass.callWS({
+       type: "matter/commission", code: code.replace(/[-\s]/g, ""), network_only: true
+     })
+   }
+   ```
+
+4. In **Settings → Devices & services → Matter**, confirm **Matter Reflex** appears alongside the devices it should control. Add the board to the ESPHome integration using its address and API encryption key. Select that encrypted connection when setting up Matter Reflex.
 
 ## Keeping an existing Thread-only XIAO
 

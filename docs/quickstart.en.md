@@ -5,11 +5,11 @@ Keep Matter sensors and buttons working when Home Assistant or its Matter Server
 ## What you need
 
 - Home Assistant with Matter and an IPv6 LAN. For a board joining Thread directly, obtain the active dataset for the mesh. [Choose Wi-Fi, Thread, or both](wifi-support.md)
-- A XIAO ESP32-C6, a USB data cable and ESPHome Device Builder or a Linux checkout with rootless Podman. The build uses Espressif’s development attestation profile.
+- A XIAO ESP32-C6, a USB data cable, and either ESPHome Device Builder or a Linux checkout with rootless Podman. Both installation paths support Wi-Fi, Thread and combined mode on a fresh board. The build uses Espressif’s development attestation profile.
 
 ## First automation
 
-1. Build the ESP firmware from the same checkout as the HA integration. For a fresh Wi-Fi or dual-mode XIAO, follow the [network guide](wifi-support.md). For Thread with OTA use [xiao-esp32c6-ota.yaml](../examples/xiao-esp32c6-ota.yaml). For a commissioned board with the standalone partition layout use [xiao-esp32c6-existing-ota.yaml](../examples/xiao-esp32c6-existing-ota.yaml) and its backup and migration steps. Follow the [Thread OTA installation guide](../examples/README.md#thread-ota).
+1. For a fresh XIAO, use the [Device Builder or checkout instructions to choose a network and commission the board](wifi-support.md). For Thread with OTA use [xiao-esp32c6-ota.yaml](../examples/xiao-esp32c6-ota.yaml). For a commissioned board with the standalone partition layout use [xiao-esp32c6-existing-ota.yaml](../examples/xiao-esp32c6-existing-ota.yaml) and its backup and migration steps. Follow the [Thread OTA installation guide](../examples/README.md#thread-ota).
 2. Copy [the integration](../custom_components/matter_reflex) to `config/custom_components/matter_reflex`, check the HA configuration and restart Core. Add the board to the ESPHome integration using its API encryption key and current network address. Under **Settings → Devices & services**, add **Matter Reflex**, select the commissioned board, and choose its encrypted ESPHome connection if prompted.
 3. Use the [button example](../README.md#your-first-automation) with your own button and light entity IDs. Apply the **reflex** label to the enabled automation.
 4. For ESP-first operation, add the **Reflex mode** condition to the automation, choose the ESP and **Direct reflex**, and save. Check the automation’s Activity for reported ESP runs. [Modes and advanced handlers](../README.md#direct-and-fallback-reflexes)

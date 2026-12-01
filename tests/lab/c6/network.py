@@ -5,6 +5,7 @@ import json
 import re
 import signal
 import sys
+import time
 from pathlib import Path
 
 RUN = Path("/run/lab")
@@ -14,16 +15,28 @@ STATUS = re.compile(
 
 
 def observe_radio(board, line):
-    if match := re.search(rb"(router|parent)=([0-9a-fA-F]{16})", line):
-        target = RUN / f"{board}-{match[1].decode()}"
-        address = match[2].decode().lower()
-        if board == "contact" and b"sleepy=1" in line:
-            target = RUN / "contact-sleepy-parent"
-
-        if not target.exists() or target.read_text() != address:
-            temp = target.with_suffix(".new")
-            temp.write_text(address)
-            temp.replace(target)
+    if board == "contact":
+        parent = re.search(rb"parent=([0-9a-fA-F]{16}) sleepy=([01])", line)
+        if parent:
+            state = f"{parent[1].decode().lower()} {parent[2].decode()}"
+        elif b"lab_radio" in line and b"role=" in line:
+            # A role transition invalidates the previous child attachment.
+            state = "unknown"
+        else:
+            return
+        target = RUN / "contact-link"
+        value = f"{time.monotonic_ns()} {state}"
+    else:
+        match = re.search(rb"router=([0-9a-fA-F]{16})", line)
+        if not match:
+            return
+        target = RUN / f"{board}-router"
+        value = match[1].decode().lower()
+        if target.exists() and target.read_text() == value:
+            return
+    temp = target.with_suffix(".new")
+    temp.write_text(value)
+    temp.replace(target)
 
 
 class RadioLink(asyncio.DatagramProtocol):
@@ -215,6 +228,7 @@ async def main():
         await asyncio.wait_for(process.wait(), 30)
         await observer
         (RUN / "status.json").unlink(missing_ok=True)
+        (RUN / "reflex-router").unlink(missing_ok=True)
         (RUN / "powered-off").touch()
         while (RUN / "power-off").exists():
             await asyncio.sleep(0.2)
@@ -239,15 +253,7 @@ async def run():
 
         async def boot_reflex():
             # Let the input attach to the HA-host radio first.
-            async with asyncio.timeout(180):
-                while not (
-                    (RUN / "contact-parent").exists() and (RUN / "host-router").exists()
-                ):
-                    await asyncio.sleep(0.2)
-            if (RUN / "contact-parent").read_text() != (
-                RUN / "host-router"
-            ).read_text():
-                raise RuntimeError("Thread input did not attach to the HA host")
+            # contact_code() checks the parent and LAN route before opening this gate.
             while not (RUN / "host-route-ready").exists():
                 await asyncio.sleep(0.2)
             await main()
@@ -257,4 +263,5 @@ async def run():
         await main()
 
 
-asyncio.run(run())
+if __name__ == "__main__":
+    asyncio.run(run())

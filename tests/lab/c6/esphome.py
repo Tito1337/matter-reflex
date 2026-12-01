@@ -135,13 +135,18 @@ class NetworkBoard(EmulatedBoard):
 
     def wait_parent(self, router, *, sleepy=True):
         expected = self.run / f"{router}-router"
-        parent = self.run / ("contact-sleepy-parent" if sleepy else "contact-parent")
+        link = self.run / "contact-link"
+        initial = link.read_text() if link.exists() else None
+
+        def fresh_attachment():
+            if not link.exists() or not expected.exists():
+                return False
+            sample = link.read_text()
+            _, state = sample.split(" ", 1)
+            return sample != initial and state == f"{expected.read_text()} {int(sleepy)}"
+
         eventually(
-            lambda: (
-                expected.exists()
-                and parent.exists()
-                and parent.read_text() == expected.read_text()
-            ),
+            fresh_attachment,
             f"Thread input attached to {router} router (sleepy={sleepy})",
             timeout=300,
         )

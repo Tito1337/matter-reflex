@@ -5,7 +5,7 @@ cd -- "$(dirname -- "$0")/.."
 mode=${1:-config}
 profile=${2:-extend-node}
 case "$mode" in config|compile) ;; *) echo "Expected config or compile" >&2; exit 2;; esac
-case "$profile" in extend-node|xiao-esp32c6|xiao-esp32c6-ota|xiao-esp32c6-existing-ota|thread|wifi|combined) ;;
+case "$profile" in extend-node|xiao-esp32c6|xiao-esp32c6-ota|xiao-esp32c6-existing-ota|xiao-networks-device-builder|thread|wifi|combined) ;;
     *) echo "Unknown ESPHome test profile" >&2; exit 2;;
 esac
 
@@ -15,14 +15,17 @@ scratch=$(mktemp -d examples/.esphome/check.XXXXXXXX)
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/examples"
 cp -R examples/network examples/demo_components "$scratch/examples/"
-ln -s ../../../components "$scratch/components"
+if [[ $profile != xiao-networks-device-builder ]]; then
+    ln -s ../../../components "$scratch/components"
+fi
 ln -s ../../../firmware "$scratch/firmware"
 cp examples/{reflex,xiao-base,xiao-networks,encrypted-api,ota,xiao-esp32c6-managed,xiao-esp32c6-existing}.yaml \
     examples/partitions-ota.csv "$scratch/examples"
 
-dataset=$(python3 tests/lab/c6/dataset.py)
 key=$(head -c 32 /dev/urandom | base64)
 if [[ $profile != wifi ]]; then
+    dataset=$(podman --cgroup-manager=cgroupfs run --rm -i --network none \
+        --entrypoint python ghcr.io/esphome/esphome:2026.11.0 - < tests/lab/c6/dataset.py)
     printf "thread_tlv: '%s'\n" "$dataset" > "$scratch/examples/secrets.yaml"
 fi
 printf "reflex_api_key: '%s'\n" "$key" >> "$scratch/examples/secrets.yaml"
@@ -41,6 +44,10 @@ YAML
         if [[ $profile != wifi ]]; then
             echo '  reflex_thread_tlv: !secret thread_tlv' >> "$scratch/examples/$profile.yaml"
         fi
+        ;;
+    xiao-networks-device-builder)
+        cp "examples/$profile.yaml" "$scratch/examples/"
+        printf 'wifi_ssid: "12345678"\nwifi_password: "01234567"\n' >> "$scratch/examples/secrets.yaml"
         ;;
     *) cp "examples/$profile.yaml" "$scratch/examples/";;
 esac
