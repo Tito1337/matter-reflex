@@ -249,3 +249,101 @@ async def test_failed_activity_read_retries_then_returns_to_event_driven_reads(t
     assert rt.channel.activity.await_count == 2
     await traffic.clock.advance(600)
     assert rt.channel.activity.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("peer_reports", [False, True])
+async def test_native_read_loss_preserves_journal_burst_and_recovery_stops_polling(
+    traffic,
+    monkeypatch,
+    peer_reports,
+):
+    rt, clock = traffic.rt, traffic.clock
+    records = Mock()
+    monkeypatch.setattr(activity_module, "async_log_entry", records)
+    rt.activity.store = Mock()
+    if peer_reports:
+        rt.monitor.reported_fields.add("peers")
+        traffic.node.node_data.attributes[native.PREFIX + "65531"].append(10)
+    await traffic.start()
+    await clock.advance(3600)
+    rt.channel.activity.assert_awaited_once()
+    native_read = traffic.wire.read_attribute.side_effect
+    traffic.wire.read_attribute.side_effect = ReflexError("native reads lost")
+    if peer_reports:
+        # A verification outside the monitor loop can discover the same failure.
+        await rt.monitor.refresh(traffic.wire)
+        await clock.settle()
+    else:
+        await clock.advance(300)
+    assert not rt.monitor.reports_confirmed
+    # No execution report arrives. Forty outcomes overflow the 32-entry board
+    # journal before a five-minute status refresh, but fit the 30s fallback.
+    for run in range(1, 41):
+        traffic.state["executions"] = run
+        traffic.state["journal"] = (
+            traffic.state["journal"] + f"{run:016x}{1:08x}{0:04x}"
+        )[-32 * 28 :]
+        await clock.advance(5)
+    await clock.advance(100)
+    assert records.call_count == 40
+    assert set(rt.activity.seen) - {"loaded"} == {
+        f"{run:016x}/1" for run in range(1, 41)
+    }
+    traffic.wire.read_attribute.side_effect = native_read
+    await rt.monitor.refresh(traffic.wire)
+    assert rt.monitor.reports_confirmed
+    # Let the final already-scheduled fallback expire, then verify quiescence.
+    await clock.advance(30)
+    reads = rt.channel.activity.await_count
+    await clock.advance(3600)
+    assert rt.channel.activity.await_count == reads
+    assert records.call_count == 40
+
+
+@pytest.mark.asyncio
+async def test_failed_external_status_confirmation_restarts_fallback_and_status_retry(
+    traffic,
+):
+    rt, clock = traffic.rt, traffic.clock
+    rt.monitor.reported_fields.add("peers")
+    traffic.node.node_data.attributes[native.PREFIX + "65531"].append(10)
+    await traffic.start()
+    native_read = traffic.wire.read_attribute.side_effect
+    traffic.wire.read_attribute.side_effect = ReflexError("native reads lost")
+    rt.channel.status.side_effect = [
+        ReflexError("confirmation failed"),
+        dict(traffic.state),
+    ]
+    with pytest.raises(ReflexError, match="confirmation failed"):
+        await rt.monitor.refresh(traffic.wire)
+    await clock.settle()
+    assert rt.channel.status.await_count == 2
+    assert rt.channel.activity.await_count >= 2
+    await clock.advance(30)
+    assert rt.channel.activity.await_count >= 3
+    rt.channel.status.side_effect = lambda _: dict(traffic.state)
+    traffic.wire.read_attribute.side_effect = native_read
+    await clock.advance(300)
+    assert rt.monitor.reports_confirmed
+    await clock.advance(30)
+    reads = rt.channel.activity.await_count
+    await clock.advance(600)
+    assert rt.channel.activity.await_count == reads
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ready,interval", [(0, 4), (1, 30)])
+async def test_readiness_checks_can_run_before_the_peer_diagnostic_interval(
+    traffic,
+    ready,
+    interval,
+):
+    traffic.rt.monitor.ready_reported = False
+    traffic.state["ready"] = ready
+    await traffic.start()
+    await traffic.clock.advance(3600)
+    expected = 1 + 3600 // interval
+    assert traffic.wire.read_attribute.await_count == expected
+    assert traffic.rt.channel.status.await_count == expected
+    traffic.rt.channel.activity.assert_awaited_once()

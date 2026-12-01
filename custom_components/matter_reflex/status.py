@@ -273,11 +273,19 @@ class StatusMonitor:
             if client is not None and client is not self.client:
                 raise ReflexError("Matter client changed before status refresh")
             previously_confirmed = self.confirmed
+            previous_reports_confirmed = self.reports_confirmed
             self.inflight_mask = 0xFFFFFFFF
             ready_sequence = self.last_ready_report[0]
             generation, sequence = self.generation, self.sequence
-            async with asyncio.timeout(STATUS_REFRESH_TIMEOUT):
-                latest = await self.runtime.read_status(client)
+            try:
+                async with asyncio.timeout(STATUS_REFRESH_TIMEOUT):
+                    latest = await self.runtime.read_status(client)
+            finally:
+                if previous_reports_confirmed and not self.reports_confirmed:
+                    # An identical ESPHome snapshot or a failed external check
+                    # must still restart both fallbacks after native reads fail.
+                    self.runtime.activity.wake.set()
+                    self.wake.set()
             if generation != self.generation:
                 raise ReflexError("Matter connection changed during status refresh")
             # A newer report can arrive while the API/IM read is in flight.
