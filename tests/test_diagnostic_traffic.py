@@ -450,7 +450,8 @@ async def test_external_confirmation_does_not_wake_a_status_refresh_already_queu
 
 
 @pytest.mark.asyncio
-async def test_lifecycle_wake_during_pending_refresh_still_retries_immediately(traffic):
+@pytest.mark.parametrize("transition", ["lifecycle", "readiness"])
+async def test_wake_during_pending_refresh_still_retries_immediately(traffic, transition):
     rt, clock = traffic.rt, traffic.clock
     release = asyncio.Event()
     calls = []
@@ -464,8 +465,62 @@ async def test_lifecycle_wake_during_pending_refresh_still_retries_immediately(t
     rt.channel.status.side_effect = supplemental
     await traffic.start()
     await clock.advance(300)
-    rt.monitor.reset(True)
+    if transition == "lifecycle":
+        rt.monitor.reset(True)
+    else:
+        traffic.state["ready"] = 0
+        rt.monitor.readiness(EventType.ATTRIBUTE_UPDATED, 0)
     release.set()
     await clock.settle()
     assert calls == [0, 300, 300]
     assert rt.status is not None
+
+
+@pytest.mark.asyncio
+async def test_external_optional_confidence_loss_wakes_status_without_journal_polling(
+    traffic,
+):
+    rt, clock = traffic.rt, traffic.clock
+    rt.monitor.reported_fields.add("peers")
+    traffic.node.node_data.attributes[native.PREFIX + "65531"].append(10)
+    await traffic.start()
+    assert rt.monitor.confirmed
+    # The required reports remain reliable, but neither status transport returns
+    # optional peer diagnostics. The sleeping worker must arm the 5-minute poll.
+    traffic.node.node_data.attributes[native.PREFIX + "65531"].remove(10)
+    rt.channel.status.side_effect = lambda _: {
+        key: value for key, value in traffic.state.items() if key != "peers"
+    }
+    await rt.monitor.refresh(traffic.wire)
+    await clock.settle()
+    assert not rt.monitor.confirmed and rt.monitor.reports_confirmed
+    assert traffic.wire.read_attribute.await_count == 3
+    rt.channel.activity.assert_awaited_once()
+    await clock.advance(299)
+    assert traffic.wire.read_attribute.await_count == 3
+    await clock.advance(1)
+    assert traffic.wire.read_attribute.await_count == 4
+    rt.channel.activity.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_reports_received_during_status_timer_cancel_periodic_reads(traffic):
+    rt, clock = traffic.rt, traffic.clock
+    await traffic.start()
+    assert traffic.wire.read_attribute.await_count == 1
+    await clock.advance(299)
+    # The optional report completes confidence while the fallback timer runs.
+    rt.monitor.attribute(native.PEERS_PATH, EventType.ATTRIBUTE_UPDATED, 0x0202)
+    assert rt.monitor.confirmed
+    await clock.advance(3601)
+    traffic.wire.read_attribute.assert_awaited_once()
+    rt.channel.activity.assert_awaited_once()
+    # A later readiness loss still wakes the worker out of its indefinite wait.
+    traffic.state["ready"] = 0
+    rt.monitor.readiness(EventType.ATTRIBUTE_UPDATED, 0)
+    await clock.settle()
+    assert traffic.wire.read_attribute.await_count == 2
+    assert rt.monitor.ready_mask == 0
+    await clock.advance(3600)
+    assert traffic.wire.read_attribute.await_count == 2
+    rt.channel.activity.assert_awaited_once()

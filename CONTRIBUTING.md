@@ -82,6 +82,27 @@ If you change the firmware or SDK, also build the application for the microcontr
 
 For local builds and the hardware verification sequence see the [XIAO profiles](examples/README.md).
 
+### Preserve monitoring transition contracts
+
+`StatusMonitor.poll_interval()` selects the normal status cadence from report
+confidence, source readiness and missing peers. A wake event explicitly requests
+a fresh read; a timer expiry rechecks whether polling is still needed. Failed
+reads retain their one-minute retry, and outage standby snapshots retain their
+one-time lease-expiry check.
+
+`worker_refresh_pending` covers both waiting for the refresh lock and transport
+I/O. A worker in either phase schedules its own next read. An external refresh
+that loses confidence wakes a sleeping worker; required-report confidence loss
+also wakes Activity even if the returned snapshot is identical or the read
+fails. Optional peer confidence alone never starts journal polling. Lifecycle
+and readiness wakes during a pending read remain queued for immediate handling.
+Cancellation propagates and releases only the lock owned by the cancelled task.
+
+The virtual-clock cases in `tests/test_diagnostic_traffic.py` check management
+request budgets, burst retention, retries and overlapping refreshes. Keep these
+contracts separate from image-bound source ownership, lease renewal and the
+peer Repair grace period when changing the monitoring loops.
+
 ## Adding a Matter target
 
 1. Record the device type, cluster, accepted commands, and capabilities of the Home Assistant entity. A single plug may expose both a switch for its power output and several configuration settings.

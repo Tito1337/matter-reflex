@@ -281,46 +281,44 @@ class StatusMonitor:
             try:
                 async with asyncio.timeout(STATUS_REFRESH_TIMEOUT):
                     latest = await self.runtime.read_status(client)
+                if generation != self.generation:
+                    raise ReflexError("Matter connection changed during status refresh")
+                # A newer report can arrive while the API/IM read is in flight.
+                read_hash = latest["hash"]
+                latest = {
+                    **latest,
+                    **{
+                        key: value
+                        for key, (index, value) in self.changes.items()
+                        if index > sequence
+                    },
+                }
+                sequence_now, reported_ready = self.last_ready_report
+                if latest["hash"] != read_hash or (
+                    ready_sequence != sequence_now
+                    and "ready" in latest
+                    and (
+                        latest["ready"] != reported_ready
+                        or latest["ready"] & ~self.inflight_mask
+                    )
+                ):
+                    latest.pop("ready", None)
+                    if latest["hash"] != read_hash:
+                        latest.pop("peers", None)
+                    self.wake.set()
+                self.publish(latest)
+                return latest
             finally:
-                if previous_reports_confirmed and not self.reports_confirmed:
-                    # An identical ESPHome snapshot or a failed external check
-                    # must still restart both fallbacks after native reads fail.
+                reports_lost = previous_reports_confirmed and not self.reports_confirmed
+                if reports_lost:
+                    # Even an identical fallback snapshot must restart activity.
                     self.runtime.activity.wake.set()
-                    if not self.worker_refresh_pending:
-                        self.wake.set()
-            if generation != self.generation:
-                raise ReflexError("Matter connection changed during status refresh")
-            # A newer report can arrive while the API/IM read is in flight.
-            read_hash = latest["hash"]
-            latest = {
-                **latest,
-                **{
-                    key: value
-                    for key, (index, value) in self.changes.items()
-                    if index > sequence
-                },
-            }
-            sequence_now, reported_ready = self.last_ready_report
-            if latest["hash"] != read_hash or (
-                ready_sequence != sequence_now
-                and "ready" in latest
-                and (
-                    latest["ready"] != reported_ready
-                    or latest["ready"] & ~self.inflight_mask
-                )
-            ):
-                latest.pop("ready", None)
-                if latest["hash"] != read_hash:
-                    latest.pop("peers", None)
-                self.wake.set()
-            self.publish(latest)
-            if (
-                not self.worker_refresh_pending
-                and previously_confirmed
-                and not self.confirmed
-            ):
-                self.wake.set()
-            return latest
+                if not self.worker_refresh_pending and (
+                    reports_lost or (previously_confirmed and not self.confirmed)
+                ):
+                    # A queued/running worker schedules its own next read. An
+                    # external check must wake a sleeping worker on confidence loss.
+                    self.wake.set()
 
     @property
     def reports_confirmed(self):
@@ -359,17 +357,25 @@ class StatusMonitor:
             PEER_POLL_INTERVAL if counts is not None and counts[0] < counts[1] else None
         )
 
+    def poll_interval(self):
+        """Return the shortest required status interval, or wait for reports."""
+        intervals = (
+            UNCONFIRMED_INTERVAL if not self.confirmed else None,
+            self.readiness_poll(),
+            self.peer_poll(),
+        )
+        return min((delay for delay in intervals if delay is not None), default=None)
+
     async def run(self):
-        force = True
+        self.wake.set()  # Bootstrap once; subsequent wakes request a fresh read.
         while True:
+            requested = self.wake.is_set()
             self.wake.clear()
             route = self.online or (
                 self.runtime.channel is not None and not self.removed
             )
             delay = None
-            if route and (
-                force or not self.confirmed or self.readiness_poll() or self.peer_poll()
-            ):
+            if route and (requested or self.poll_interval() is not None):
                 # Include lock-wait time: an external confirmation must not
                 # leave a redundant wake for a worker already requesting status.
                 self.worker_refresh_pending = True
@@ -380,16 +386,7 @@ class StatusMonitor:
                         self.publish(None)
                     delay = RETRY_INTERVAL
                 else:
-                    if not self.confirmed:
-                        delay = UNCONFIRMED_INTERVAL
-                    peer_delay = self.peer_poll()
-                    if peer_delay is not None:
-                        delay = min(delay, peer_delay) if delay else peer_delay
-                    readiness_delay = self.readiness_poll()
-                    if readiness_delay is not None:
-                        delay = (
-                            min(delay, readiness_delay) if delay else readiness_delay
-                        )
+                    delay = self.poll_interval()
                     # An immediate encrypted ESPHome read during an outage can
                     # still see the final HA lease. Observe its expiry once.
                     if self.check_expiration:
@@ -401,8 +398,7 @@ class StatusMonitor:
             try:
                 async with asyncio.timeout(delay):
                     await self.wake.wait()
-                force = True
             except TimeoutError:
-                # If an autonomous vendor report arrived while the timer ran,
-                # skip the verification read and await lifecycle events instead.
-                force = False
+                # Re-evaluate the policy: reports received during the timer may
+                # have removed the need for another verification read.
+                pass
