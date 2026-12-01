@@ -46,6 +46,8 @@ async def test_diagnostics_allowlist(transport, matches, acl_synced, expected_sy
     assert json.loads(json.dumps(payload)) == {
         "rules_transport": transport,
         "status_available": True,
+        "subscribed_peers": None,
+        "required_peers": None,
         "reflex_active": True,
         "rules_synchronized": expected_sync,
         "reported_rule_results_since_boot": 0,
@@ -66,6 +68,8 @@ async def test_diagnostics_when_status_is_unavailable(loaded):
     assert await async_get_config_entry_diagnostics(None, entry) == {
         "rules_transport": "matter" if loaded else None,
         "status_available": False,
+        "subscribed_peers": None,
+        "required_peers": None,
         "reflex_active": None,
         "rules_synchronized": None,
         "reported_rule_results_since_boot": None,

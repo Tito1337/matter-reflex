@@ -333,7 +333,7 @@ async def test_native_transfer_is_chunked_and_verified_per_frame():
 
 
 @pytest.mark.asyncio
-async def test_esphome_mode_prefers_matter_status_then_uses_encrypted_api():
+async def test_esphome_mode_uses_api_for_unexposed_peer_diagnostics():
     runtime = Runtime.__new__(Runtime)
     runtime.direct_mask = 0
     runtime.node, runtime.channel = (
@@ -349,8 +349,8 @@ async def test_esphome_mode_prefers_matter_status_then_uses_encrypted_api():
             }
         )
     )
-    assert (await runtime.read_status(client))["executions"] == 1
-    runtime.channel.status.assert_not_awaited()
+    assert await runtime.read_status(client) == "fallback"
+    runtime.channel.status.assert_awaited_once_with(client)
     client.read_attribute.return_value = {}
     assert await runtime.read_status(client) == "fallback"
     runtime.channel = None

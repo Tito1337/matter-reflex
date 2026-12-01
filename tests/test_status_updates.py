@@ -361,3 +361,28 @@ async def test_reconnect_retries_until_readiness_and_hash_are_verified_together(
     await monitor.refresh(client)
     assert monitor.ready_hash == ready["hash"] and monitor.ready_mask == 1
     assert monitor.readiness_poll() is None
+
+
+@pytest.mark.asyncio
+async def test_peer_reports_are_atomic_and_bound_to_the_current_image():
+    monitor, rt, client, _ = setup()
+    rt.read_status.return_value = {**snapshot(), "peers": 0x0201}
+    await monitor.refresh(client)
+    report(client, 10, 0x0202)
+    assert rt.status["peers"] == 0x0202
+    report(client, 2, "b" * 64)
+    assert "peers" not in rt.status
+    # A report received during a slow status read must win over that read.
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def delayed(_):
+        entered.set()
+        await release.wait()
+        return {**snapshot(digest="b" * 64), "peers": 0x0202}
+
+    rt.read_status.side_effect = delayed
+    pending = asyncio.create_task(monitor.refresh(client))
+    await entered.wait()
+    report(client, 10, 0x0201)
+    release.set()
+    assert (await pending)["peers"] == 0x0201

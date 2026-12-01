@@ -10,7 +10,7 @@ from matter_server.common.models import EventType
 
 from . import native
 from .const import LEASE_SECONDS
-from .transport import CHANNEL_ERRORS, ReflexError, is_reflex
+from .transport import CHANNEL_ERRORS, ReflexError, is_reflex, peer_counts
 
 # Older servers may only provide these vendor values through ESPHome, or expose
 # them for reads without forwarding changes. Bound the staleness on that path.
@@ -100,7 +100,7 @@ class StatusMonitor:
                     native.READY_PATH,
                 )
             )
-            for path in native.STATUS_PATHS:
+            for path in native.STATUS_PATHS | native.PEER_STATUS_PATHS:
                 self.unsubscribe.append(
                     client.subscribe_events(
                         partial(self.attribute, path),
@@ -222,7 +222,7 @@ class StatusMonitor:
             return
         # subscribe_events reports a single value; node_updated may also carry
         # old cached fields. Never replace a newer API snapshot with that cache.
-        key = native.STATUS_PATHS[path]
+        key = (native.STATUS_PATHS | native.PEER_STATUS_PATHS)[path]
         try:
             native.validate_status_value(key, value)
         except ReflexError:
@@ -241,6 +241,7 @@ class StatusMonitor:
             updated = {**status, key: value}
             if key == "hash" and value != status["hash"]:
                 updated.pop("ready", None)
+                updated.pop("peers", None)
                 if self.runtime.direct_mask:
                     self.wake.set()
             self.publish(updated)
@@ -277,6 +278,8 @@ class StatusMonitor:
                 )
             ):
                 latest.pop("ready", None)
+                if latest["hash"] != read_hash:
+                    latest.pop("peers", None)
                 self.wake.set()
             self.publish(latest)
             if previously_confirmed and not self.confirmed:
@@ -291,6 +294,7 @@ class StatusMonitor:
             and self.reported_fields.issuperset(native.STATUS_PATHS.values())
             and rt.native_status_readable
             and rt.status is not None
+            and ("peers" not in rt.status or "peers" in self.reported_fields)
         )
 
     def readiness_poll(self):
@@ -313,7 +317,9 @@ class StatusMonitor:
                 self.runtime.channel is not None and not self.removed
             )
             delay = None
-            if route and (force or not self.confirmed or self.readiness_poll()):
+            counts = peer_counts(self.runtime.status)
+            missing_peers = counts is not None and counts[0] < counts[1]
+            if route and (force or not self.confirmed or self.readiness_poll() or missing_peers):
                 try:
                     latest = await self.refresh(self.client if self.online else None)
                 except CHANNEL_ERRORS:
@@ -323,6 +329,9 @@ class StatusMonitor:
                 else:
                     if not self.confirmed:
                         delay = UNCONFIRMED_INTERVAL
+                    counts = peer_counts(latest)
+                    if counts is not None and counts[0] < counts[1]:
+                        delay = min(delay, 30) if delay else 30
                     readiness_delay = self.readiness_poll()
                     if readiness_delay is not None:
                         delay = (

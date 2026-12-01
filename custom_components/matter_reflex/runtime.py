@@ -20,6 +20,7 @@ from . import native
 from .acl import AclManager
 from .activity import Activity
 from .compiler import async_compile, direct_mask
+from .connectivity import PeerConnectivity
 from .const import DOMAIN, HEARTBEAT_SECONDS
 from .ownership import OwnershipImages, lease_for
 from .status import RETRY_INTERVAL, StatusMonitor
@@ -29,6 +30,7 @@ from .transport import (
     ReflexError,
     client_for,
     is_reflex,
+    peer_counts,
 )
 from .wire import digest, encode
 
@@ -77,6 +79,7 @@ class Runtime:
         self.last_sync = None
         self.acl_synced = False
         self.synced_permissions = None
+        self.connectivity = PeerConnectivity(self)
 
     @property
     def rules_synchronized(self) -> bool | None:
@@ -84,6 +87,13 @@ class Runtime:
         if self.status is None:
             return None
         return self.acl_synced and self.status["hash"] == self.target_hash
+
+    @property
+    def peers_connected(self) -> bool | None:
+        counts = peer_counts(self.status)
+        if counts is None or not self.rules_synchronized:
+            return None
+        return counts[0] == counts[1]
 
     def esp_handles(self, entity_id, trigger):
         installed = self.monitor.ready_hash
@@ -123,9 +133,12 @@ class Runtime:
         )
 
     def notify(self):
+        self.connectivity.update()
         async_dispatcher_send(self.hass, self.signal)
 
     async def start(self):
+        self.connectivity.stop()
+        self.entry.async_on_unload(self.connectivity.stop)
         if self.hass.state is CoreState.running:
             self.lease.start()
         await self.images.load()
@@ -267,7 +280,9 @@ class Runtime:
                     raise
             else:
                 self.native_status_readable = True
-                if not self.direct_mask or "ready" in latest or self.channel is None:
+                if self.channel is None or (
+                    "peers" in latest and (not self.direct_mask or "ready" in latest)
+                ):
                     return latest
                 # Some Matter servers only expose the original vendor attributes.
                 try:

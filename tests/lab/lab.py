@@ -291,6 +291,11 @@ def main():
         help="test native toggles with a delayed lamp subscription (standalone Thread, direct mode)",
     )
     takeover.add_argument(
+        "--peer-outage",
+        action="store_true",
+        help="verify the delayed connectivity Repair with only the target unreachable (requires nft/nsenter)",
+    )
+    takeover.add_argument(
         "--cold-boots",
         type=int,
         default=0,
@@ -385,6 +390,7 @@ def main():
                     toggle=args.toggle_recovery,
                     transport=args.transport,
                     sleepy_input=args.sleepy_input,
+                    peer_outage=args.peer_outage,
                 )
     elif args.mode == "up":
         up(args.interface)

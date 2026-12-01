@@ -6,6 +6,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from .runtime import Runtime
+from .transport import peer_counts
 
 
 async def async_get_config_entry_diagnostics(
@@ -22,9 +23,12 @@ async def async_get_config_entry_diagnostics(
     if runtime is not None:
         transport = "esphome" if runtime.channel is not None else "matter"
 
+    counts = peer_counts(status)
     return {
         "rules_transport": transport,
         "status_available": status is not None,
+        "subscribed_peers": counts[0] if counts is not None else None,
+        "required_peers": counts[1] if counts is not None else None,
         "reflex_active": status["active"] if status is not None else None,
         "rules_synchronized": (
             runtime.rules_synchronized if runtime is not None else None

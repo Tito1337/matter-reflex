@@ -6,12 +6,14 @@ from chip.clusters import Objects as clusters
 from matter_server.common.errors import InvalidArguments, InvalidCommand, MatterError
 
 from .const import CLUSTER, ENDPOINT, LEASE_SECONDS, VENDOR
-from .transport import CHANNEL_ERRORS, JournalUnsupported, ReflexError
+from .transport import CHANNEL_ERRORS, JournalUnsupported, ReflexError, peer_counts
 from .wire import digest
 
 LEASE_ACTION_ID = 1
 PREFIX = f"{ENDPOINT}/{CLUSTER}/"
 READY_PATH = PREFIX + "9"
+PEERS_PATH = PREFIX + "10"
+PEER_STATUS_PATHS = {PEERS_PATH: "peers"}
 SOFTWARE_VERSION_PATH = "0/40/9"
 LEASE_IDENTITY_PATHS = ["0/40/2", "0/40/3", SOFTWARE_VERSION_PATH]
 # UnsupportedAccess, UnsupportedEndpoint, UnsupportedCommand, UnsupportedAttribute,
@@ -83,6 +85,9 @@ STATUS_PATHS = {
 
 
 def validate_status_value(key, value):
+    if key == "peers":
+        peer_counts({"peers": value})
+        return
     if key == "hash":
         valid = isinstance(value, str) and re.fullmatch("(?:[0-9a-f]{64})?", value)
     elif key == "active":
@@ -95,12 +100,19 @@ def validate_status_value(key, value):
 
 async def read_status(client, node_id, *, include_ready=False):
     paths = list(STATUS_PATHS)
+    # Older firmware and servers need not know this optional attribute. Discover
+    # support from the existing interview; never probe it on every status read.
+    get_node = getattr(client, "get_node", None)
+    if get_node is not None:
+        attrs = get_node(node_id).node_data.attributes.get(PREFIX + "65531")
+        if isinstance(attrs, list) and 10 in attrs:
+            paths.append(PEERS_PATH)
     if include_ready:
         paths.append(READY_PATH)
     try:
         data = await client.read_attribute(node_id, paths)
     except CHANNEL_ERRORS:
-        if not include_ready:
+        if len(paths) == len(STATUS_PATHS):
             raise
         # Some servers reject the whole batch when one vendor field is unknown.
         data = await client.read_attribute(node_id, list(STATUS_PATHS))
@@ -111,6 +123,9 @@ async def read_status(client, node_id, *, include_ready=False):
         value = data.get(path)
         validate_status_value(key, value)
         status[key] = value
+    if PEERS_PATH in data:
+        validate_status_value("peers", data[PEERS_PATH])
+        status["peers"] = data[PEERS_PATH]
     ready = data.get(READY_PATH)
     if include_ready and type(ready) is int and 0 <= ready <= 0xFFFFFFFF:
         status["ready"] = ready

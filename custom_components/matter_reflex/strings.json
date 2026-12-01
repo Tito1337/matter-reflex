@@ -41,6 +41,10 @@
     "lease": {
       "title": "Matter Reflex lease unavailable",
       "description": "{detail} Verify that the board runs Reflex firmware 1.3.0 or later and that this controller has administrator access to it. After a firmware update, re-interview the board in Matter Server to discover its Actions cluster, then retry."
+    },
+    "peers": {
+      "title": "Matter Reflex cannot reach required peers",
+      "description": "{detail} Synchronized confirms the installed rules and permissions, not peer connectivity. Check the board\u2019s Thread connection, the border router\u2019s DNS-SD discovery proxy, and the affected devices. Open the ESPHome USB log for discovery or session errors. Reflex clears this warning when every required peer is subscribed."
     }
   },
   "entity": {
@@ -50,6 +54,9 @@
       },
       "synced": {
         "name": "Synchronized"
+      },
+      "peers_connected": {
+        "name": "Peers connected"
       }
     },
     "sensor": {
