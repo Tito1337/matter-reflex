@@ -572,3 +572,40 @@ def test_newly_discovered_peer_attribute_wakes_same_node_monitor():
     node.node_data.attributes[native.PREFIX + "65531"] = [2, 3, 4, 10]
     monitor.bind()
     assert monitor.peers_supported and monitor.wake.is_set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("queued", [False, True])
+async def test_worker_cancellation_clears_pending_state_and_preserves_lock_ownership(
+    queued,
+):
+    monitor, rt, client, _ = setup()
+    entered = asyncio.Event()
+
+    async def stalled(_):
+        entered.set()
+        await asyncio.Future()
+
+    rt.read_status.side_effect = stalled
+    if queued:
+        await monitor.lock.acquire()  # An external confirmation owns the lock.
+    task = asyncio.create_task(monitor.run())
+    try:
+        async with asyncio.timeout(1):
+            while not monitor.worker_refresh_pending:
+                await asyncio.sleep(0)
+            if not queued:
+                await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not monitor.worker_refresh_pending
+        assert monitor.lock.locked() is queued
+        assert entered.is_set() is not queued
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        if queued:
+            monitor.lock.release()
+    rt.read_status.side_effect = None
+    assert await monitor.refresh(client) == snapshot()
