@@ -52,6 +52,19 @@ def is_reflex(node):
     )
 
 
+def peer_counts(status):
+    """Decode the optional, atomic firmware subscription counts."""
+    if status is None or "peers" not in status:
+        return None
+    packed = status["peers"]
+    if type(packed) is not int or not 0 <= packed <= 0xFFFF:
+        raise ReflexError("Invalid Reflex peer counts")
+    subscribed, required = packed & 0xFF, packed >> 8
+    if not subscribed <= required <= 64:
+        raise ReflexError("Invalid Reflex peer counts")
+    return subscribed, required
+
+
 def checked_status(data, node_id):
     if (
         not isinstance(data, dict)
@@ -67,6 +80,7 @@ def checked_status(data, node_id):
         or not re.fullmatch("(?:[0-9a-f]{64})?", data["hash"])
     ):
         raise ReflexError("Unexpected status or Matter node identity")
+    peer_counts(data)
     return data
 
 

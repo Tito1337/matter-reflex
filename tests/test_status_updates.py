@@ -361,3 +361,214 @@ async def test_reconnect_retries_until_readiness_and_hash_are_verified_together(
     await monitor.refresh(client)
     assert monitor.ready_hash == ready["hash"] and monitor.ready_mask == 1
     assert monitor.readiness_poll() is None
+
+
+@pytest.mark.asyncio
+async def test_peer_reports_are_atomic_and_bound_to_the_current_image():
+    monitor, rt, client, _ = setup()
+    rt.read_status.return_value = {**snapshot(), "peers": 0x0201}
+    await monitor.refresh(client)
+    report(client, 10, 0x0202)
+    assert rt.status["peers"] == 0x0202
+    report(client, 2, "b" * 64)
+    assert "peers" not in rt.status
+    # A report received during a slow status read must win over that read.
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def delayed(_):
+        entered.set()
+        await release.wait()
+        return {**snapshot(digest="b" * 64), "peers": 0x0202}
+
+    rt.read_status.side_effect = delayed
+    pending = asyncio.create_task(monitor.refresh(client))
+    await entered.wait()
+    report(client, 10, 0x0201)
+    release.set()
+    assert (await pending)["peers"] == 0x0201
+
+
+@pytest.mark.asyncio
+async def test_optional_esphome_timeout_preserves_valid_native_status(monkeypatch):
+    from types import MethodType
+
+    from custom_components.matter_reflex import runtime as runtime_module
+
+    monitor, rt, client, _ = setup()
+    rt.direct_mask = 1
+    expected = {**snapshot(), "ready": 1}
+    monkeypatch.setattr(native, "read_status", AsyncMock(return_value=expected))
+    monkeypatch.setattr(
+        runtime_module, "SUPPLEMENTAL_STATUS_TIMEOUT", 0.02, raising=False
+    )
+    monkeypatch.setattr(status_module, "STATUS_REFRESH_TIMEOUT", 0.08, raising=False)
+
+    async def stalled(_):
+        await asyncio.Future()
+
+    rt.channel = SimpleNamespace(status=AsyncMock(side_effect=stalled))
+    rt.read_status = MethodType(runtime_module.Runtime.read_status, rt)
+    # The caller timeout bounds the old implementation too, so this regression
+    # fails promptly if the optional call consumes the whole refresh budget.
+    async with asyncio.timeout(0.15):
+        result = await monitor.refresh(client)
+    assert result == expected and monitor.ready_mask == 1
+    assert rt.native_status_readable
+    rt.channel.status.assert_awaited_once_with(client)
+
+
+@pytest.mark.asyncio
+async def test_peer_failure_report_wakes_idle_monitor_and_polls_unreported_recovery(
+    monkeypatch,
+):
+    monitor, rt, client, _ = setup()
+    healthy, missing = {**snapshot(), "peers": 0x0202}, {**snapshot(), "peers": 0x0201}
+    rt.read_status.return_value = healthy
+    monkeypatch.setattr(status_module, "UNCONFIRMED_INTERVAL", 0.01)
+    monkeypatch.setattr(status_module, "PEER_POLL_INTERVAL", 0.02, raising=False)
+    task = asyncio.create_task(monitor.run())
+    try:
+        async with asyncio.timeout(1):
+            while rt.status is None:
+                await asyncio.sleep(0)
+        for path, key in native.STATUS_PATHS.items():
+            monitor.attribute(path, EventType.ATTRIBUTE_UPDATED, healthy[key])
+        report(client, 10, 0x0202)
+        await asyncio.sleep(0.04)
+        assert monitor.confirmed and rt.read_status.await_count == 1
+        rt.read_status.return_value = missing
+        report(client, 10, 0x0201)
+        async with asyncio.timeout(1):
+            while rt.read_status.await_count < 2:
+                await asyncio.sleep(0.001)
+        # The target recovers but its report is lost. The scheduled poll must
+        # discover this even while every ordinary vendor report is confirmed.
+        rt.read_status.return_value = healthy
+        async with asyncio.timeout(1):
+            while rt.status["peers"] != 0x0202:
+                await asyncio.sleep(0.001)
+        assert rt.read_status.await_count >= 3
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+
+@pytest.mark.asyncio
+async def test_transient_api_failure_does_not_stop_optional_peer_retries(monkeypatch):
+    from types import MethodType
+
+    from custom_components.matter_reflex import runtime as runtime_module
+
+    monitor, rt, _client, _ = setup(channel=object())
+    healthy = {**snapshot(), "peers": 0x0202}
+    monkeypatch.setattr(native, "read_status", AsyncMock(return_value=snapshot()))
+    monkeypatch.setattr(status_module, "UNCONFIRMED_INTERVAL", 0.02)
+    failed = asyncio.Event()
+    attempts = 0
+
+    async def api(_):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 2:
+            failed.set()
+            raise ReflexError("temporary encrypted API failure")
+        return healthy
+
+    rt.channel = SimpleNamespace(status=AsyncMock(side_effect=api))
+    rt.read_status = MethodType(runtime_module.Runtime.read_status, rt)
+    task = asyncio.create_task(monitor.run())
+    try:
+        async with asyncio.timeout(1):
+            while rt.status is None:
+                await asyncio.sleep(0)
+            for path, key in native.STATUS_PATHS.items():
+                monitor.attribute(path, EventType.ATTRIBUTE_UPDATED, healthy[key])
+            await failed.wait()
+        await asyncio.sleep(0)
+        assert "peers" not in rt.status and not monitor.confirmed
+        async with asyncio.timeout(1):
+            while attempts < 3 or "peers" not in rt.status:
+                await asyncio.sleep(0.001)
+        assert rt.status["peers"] == 0x0202
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+
+@pytest.mark.asyncio
+async def test_firmware_capability_survives_missing_first_peer_snapshot():
+    monitor, rt, client, _ = setup()
+    node = client.get_node(31)
+    node.node_data.attributes[native.SOFTWARE_VERSION_PATH] = 7
+    monitor.bind()
+    await monitor.refresh(client)
+    for path, key in native.STATUS_PATHS.items():
+        monitor.attribute(path, EventType.ATTRIBUTE_UPDATED, snapshot()[key])
+    assert "peers" not in rt.status and not monitor.confirmed
+    # An explicit downgrade removes the expectation of the optional field;
+    # merely omitting the field from a failed read did not.
+    node.node_data.attributes[native.SOFTWARE_VERSION_PATH] = 6
+    monitor.bind()
+    await monitor.refresh(client)
+    assert monitor.confirmed
+
+
+@pytest.mark.asyncio
+async def test_optional_status_enrichment_does_not_swallow_unload_cancellation(
+    monkeypatch,
+):
+    from types import MethodType
+
+    from custom_components.matter_reflex import runtime as runtime_module
+
+    monitor, rt, client, _ = setup()
+    expected = {**snapshot(), "ready": 1}
+    rt.direct_mask = 1
+    monkeypatch.setattr(native, "read_status", AsyncMock(return_value=expected))
+    started = asyncio.Event()
+
+    async def stalled(_):
+        started.set()
+        await asyncio.Future()
+
+    rt.channel = SimpleNamespace(status=AsyncMock(side_effect=stalled))
+    rt.read_status = MethodType(runtime_module.Runtime.read_status, rt)
+    pending = asyncio.create_task(monitor.refresh(client))
+    await started.wait()
+    pending.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await pending
+
+
+@pytest.mark.asyncio
+async def test_required_esphome_readiness_retains_overall_refresh_budget(monkeypatch):
+    from types import MethodType
+
+    from custom_components.matter_reflex import runtime as runtime_module
+
+    monitor, rt, client, _ = setup()
+    rt.direct_mask = 1
+    expected = {**snapshot(), "ready": 1, "peers": 0x0202}
+    monkeypatch.setattr(native, "read_status", AsyncMock(return_value=snapshot()))
+    monkeypatch.setattr(runtime_module, "SUPPLEMENTAL_STATUS_TIMEOUT", 0.02)
+    monkeypatch.setattr(status_module, "STATUS_REFRESH_TIMEOUT", 0.15)
+
+    async def delayed(_):
+        await asyncio.sleep(0.04)
+        return expected
+
+    rt.channel = SimpleNamespace(status=AsyncMock(side_effect=delayed))
+    rt.read_status = MethodType(runtime_module.Runtime.read_status, rt)
+    assert await monitor.refresh(client) == expected
+    assert monitor.ready_mask == 1
+
+
+def test_newly_discovered_peer_attribute_wakes_same_node_monitor():
+    monitor, _rt, client, _ = setup()
+    monitor.wake.clear()
+    node = client.get_node(31)
+    node.node_data.attributes[native.PREFIX + "65531"] = [2, 3, 4, 10]
+    monitor.bind()
+    assert monitor.peers_supported and monitor.wake.is_set()

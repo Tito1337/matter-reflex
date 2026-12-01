@@ -327,7 +327,7 @@ def measure_cold_boot(board, reflex, peer_call, restored, fallback):
     )
 
 
-def smoke(with_board=False, mode="fallback", cold_boots=0, toggle=False, *, transport="thread", sleepy_input=False):
+def smoke(with_board=False, mode="fallback", cold_boots=0, toggle=False, peer_outage=False, *, transport="thread", sleepy_input=False):
     from lab import (
         FIXTURES,
         PODMAN,
@@ -520,6 +520,11 @@ def smoke(with_board=False, mode="fallback", cold_boots=0, toggle=False, *, tran
             )
             reflex = ready["node"]
             eventually(subscribed, "ESP subscriptions", reflex, peer_call, timeout=180)
+            if peer_outage:
+                from c6.peer_outage import verify_peer_outage
+
+                verify_peer_outage(board, reflex, prefix)
+
 
             def controller_node():
                 nodes = [

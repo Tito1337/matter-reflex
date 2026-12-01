@@ -20,6 +20,7 @@ from . import native
 from .acl import AclManager
 from .activity import Activity
 from .compiler import async_compile, direct_mask
+from .connectivity import PeerConnectivity
 from .const import DOMAIN, HEARTBEAT_SECONDS
 from .ownership import OwnershipImages, lease_for
 from .status import RETRY_INTERVAL, StatusMonitor
@@ -29,11 +30,15 @@ from .transport import (
     ReflexError,
     client_for,
     is_reflex,
+    peer_counts,
 )
 from .wire import digest, encode
 
 _LOGGER = logging.getLogger(__name__)
 EMPTY_IMAGE_HASH = digest(encode([]))
+# Native status uses at most three seconds; optional enrichment must leave room
+# inside the monitor’s ten-second overall refresh deadline.
+SUPPLEMENTAL_STATUS_TIMEOUT = 3
 
 
 class Runtime:
@@ -77,6 +82,7 @@ class Runtime:
         self.last_sync = None
         self.acl_synced = False
         self.synced_permissions = None
+        self.connectivity = PeerConnectivity(self)
 
     @property
     def rules_synchronized(self) -> bool | None:
@@ -84,6 +90,13 @@ class Runtime:
         if self.status is None:
             return None
         return self.acl_synced and self.status["hash"] == self.target_hash
+
+    @property
+    def peers_connected(self) -> bool | None:
+        counts = peer_counts(self.status)
+        if counts is None or not self.rules_synchronized:
+            return None
+        return counts[0] == counts[1]
 
     def esp_handles(self, entity_id, trigger):
         installed = self.monitor.ready_hash
@@ -123,9 +136,12 @@ class Runtime:
         )
 
     def notify(self):
+        self.connectivity.update()
         async_dispatcher_send(self.hass, self.signal)
 
     async def start(self):
+        self.connectivity.stop()
+        self.entry.async_on_unload(self.connectivity.stop)
         if self.hass.state is CoreState.running:
             self.lease.start()
         await self.images.load()
@@ -267,11 +283,20 @@ class Runtime:
                     raise
             else:
                 self.native_status_readable = True
-                if not self.direct_mask or "ready" in latest or self.channel is None:
+                if self.channel is None or (
+                    "peers" in latest and (not self.direct_mask or "ready" in latest)
+                ):
                     return latest
-                # Some Matter servers only expose the original vendor attributes.
+                # Only optional enrichment gets the shorter deadline. If ESPHome
+                # must supply direct readiness, retain the overall refresh budget.
+                timeout = (
+                    SUPPLEMENTAL_STATUS_TIMEOUT
+                    if not self.direct_mask or "ready" in latest
+                    else None
+                )
                 try:
-                    return await self.channel.status(client)
+                    async with asyncio.timeout(timeout):
+                        return await self.channel.status(client)
                 except CHANNEL_ERRORS:
                     return latest
         if self.channel is None:

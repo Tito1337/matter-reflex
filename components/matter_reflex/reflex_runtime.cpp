@@ -29,7 +29,7 @@ using namespace chip::app;
 namespace {
 constexpr EndpointId kEndpoint = 1;
 constexpr ClusterId kCluster = 0xfff1fc00;
-enum Attribute : AttributeId { Lease, Transfer, Hash, Active, Executions, JournalStart, DirectReady = JournalStart + kJournalPages };
+enum Attribute : AttributeId { Lease, Transfer, Hash, Active, Executions, JournalStart, DirectReady = JournalStart + kJournalPages, PeerReadiness };
 constexpr char kHex[] = "0123456789abcdef";
 nvs_handle_t storage;
 reflex::LeaseDeadline deadline;
@@ -41,6 +41,7 @@ size_t journal_write, journal_count;
 uint32_t boot_nonce, run_sequence;
 bool reported_active;
 uint32_t reported_ready;
+uint16_t reported_peers;
 void (*active_changed)(bool);
 ResultListener result_listener;
 bool initialized;
@@ -265,6 +266,7 @@ public:
         }
         switch (p.mAttributeId) {
         case DirectReady: return e.Encode(direct_ready_mask());
+        case PeerReadiness: return e.Encode(reflex_peers::readiness().packed());
         case Lease: return e.Encode(deadline.granted_seconds());
         case Transfer: return e.Encode(CharSpan());
         case Hash: return e.Encode(CharSpan::fromCharString(rules_hash()));
@@ -318,6 +320,11 @@ void timer(System::Layer *layer, void *) {
     if (ready != reported_ready) {
         reported_ready = ready;
         changed(DirectReady);
+    }
+    const auto peers = reflex_peers::readiness().packed();
+    if (peers != reported_peers) {
+        reported_peers = peers;
+        changed(PeerReadiness);
     }
     ESP_ERROR_CHECK(layer->StartTimer(System::Clock::Milliseconds32(500), timer, nullptr) == CHIP_NO_ERROR ? ESP_OK : ESP_FAIL);
 }
@@ -422,6 +429,7 @@ void create_cluster(esp_matter::endpoint_t *endpoint) {
     add(Active, esp_matter_bool(false));
     add(Executions, esp_matter_uint32(0));
     add(DirectReady, esp_matter_uint32(0));
+    add(PeerReadiness, esp_matter_uint16(0));
     for (size_t i = 0; i < kJournalPages; ++i)
         add(JournalStart + i, esp_matter_char_str(empty, 0), false, kJournalPageChars);
     ESP_ERROR_CHECK(event::create(cluster, 0) ? ESP_OK : ESP_ERR_NO_MEM);

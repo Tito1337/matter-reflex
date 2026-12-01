@@ -200,3 +200,55 @@ def test_expected_actuator_senders(mode, healthy, server_down, esp_down):
     rules = ["multi_press_2", "long_press", *(case.sensor for case in SENSOR_CASES)]
     for offline, expected in ((None, healthy), ("ha", server_down), ("esp", esp_down)):
         assert [executor(mode, rule, offline) for rule in rules] == expected
+
+
+@pytest.mark.parametrize("elapsed", [0, 5, 10, 110, 114])
+def test_peer_repair_before_grace_is_rejected(elapsed):
+    from datetime import UTC, datetime, timedelta
+
+    from c6.peer_outage import check_repair_grace
+
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    with pytest.raises(AssertionError, match="expected 120s grace"):
+        check_repair_grace(
+            start.isoformat(), (start + timedelta(seconds=elapsed)).isoformat()
+        )
+
+
+@pytest.mark.parametrize("elapsed", [115, 120, 130])
+def test_peer_repair_grace_allows_sampling_tolerance(elapsed):
+    from datetime import UTC, datetime, timedelta
+
+    from c6.peer_outage import check_repair_grace
+
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    assert (
+        check_repair_grace(
+            start.isoformat(), (start + timedelta(seconds=elapsed)).isoformat()
+        )
+        == elapsed
+    )
+
+
+@pytest.mark.parametrize("transport", ["wifi", "combined"])
+def test_peer_outage_requires_standalone_thread(transport, monkeypatch, capsys):
+    import sys
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "lab.py",
+            "takeover",
+            "--mode",
+            "fallback",
+            "--transport",
+            transport,
+            "--peer-outage",
+        ],
+    )
+    monkeypatch.setattr(lab.signal, "signal", lambda *_: None)
+    with pytest.raises(SystemExit) as exc:
+        lab.main()
+    assert exc.value.code == 2
+    assert "--peer-outage requires --transport thread" in capsys.readouterr().err

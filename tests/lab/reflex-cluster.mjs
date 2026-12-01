@@ -10,6 +10,7 @@ const attributes = [
     [4, "Executions", "uint32", "R"],
     ...[5, 6, 7, 8].map(id => [id, `Journal${id - 5}`, "string", "R"]),
     [9, "Ready", "uint32", "R"],
+    [10, "PeerReadiness", "uint16", "R"],
 ].map(([id, name, type, access]) => new AttributeModel({ id, name, type, access, conformance: "M" }));
 
 Matter.children.push(new ClusterModel({
