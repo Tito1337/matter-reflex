@@ -235,7 +235,7 @@ async def test_legacy_activity_reprobes_only_after_firmware_or_connection_change
     tmp_path,
 ):
     hass = HomeAssistant(str(tmp_path))
-    monitor = SimpleNamespace(generation=1, software_version=5, confirmed=False)
+    monitor = SimpleNamespace(generation=1, software_version=5, reports_confirmed=False)
     rt = SimpleNamespace(
         hass=hass,
         entry=SimpleNamespace(entry_id="esp"),

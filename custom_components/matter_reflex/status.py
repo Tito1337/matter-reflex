@@ -309,17 +309,22 @@ class StatusMonitor:
             return latest
 
     @property
-    def confirmed(self):
+    def reports_confirmed(self):
+        """Required status reports are sufficient for event-driven activity."""
         rt = self.runtime
         return (
             self.online
             and self.reported_fields.issuperset(native.STATUS_PATHS.values())
             and rt.native_status_readable
             and rt.status is not None
-            and (
-                not self.peers_supported
-                or ("peers" in rt.status and "peers" in self.reported_fields)
-            )
+        )
+
+    @property
+    def confirmed(self):
+        # Optional diagnostic freshness controls status polling, not journal reads.
+        return self.reports_confirmed and (
+            not self.peers_supported
+            or ("peers" in self.runtime.status and "peers" in self.reported_fields)
         )
 
     def readiness_poll(self):

@@ -150,7 +150,7 @@ class Activity:
                 poll = retry or (
                     direct
                     and identity != unsupported
-                    and not self.runtime.monitor.confirmed
+                    and not self.runtime.monitor.reports_confirmed
                 )
                 async with asyncio.timeout(30 if poll else None):
                     await self.wake.wait()
