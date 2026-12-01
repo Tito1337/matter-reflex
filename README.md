@@ -25,19 +25,19 @@ A spinal reflex has its own path. Matter Reflex follows the same idea: the ESP k
 
 ## Thread, Wi-Fi and dual mode
 
-The published installation uses **Thread**. The [experimental Wi-Fi feature branch](https://github.com/Tito1337/matter-reflex/tree/feature/wifi-support) adds **Wi-Fi-only** and **Wi-Fi + Thread** configurations. See the [setup guide and test results](https://github.com/Tito1337/matter-reflex/blob/feature/wifi-support/docs/wifi-support.md) to try either mode.
+**Thread-only is the default.** For a fresh XIAO ESP32-C6, you can also choose Wi-Fi only or experimental Wi-Fi + Thread. The credentials you include select the network mode at build time. [Setup guide and hardware results](docs/wifi-support.md)
 
 | Configuration | How it connects |
 | --- | --- |
 | **Thread** | The ESP joins your Thread mesh. For sources and targets on that same mesh, the control path stays off your LAN. |
-| **Wi-Fi only · Experimental** | The ESP joins your Wi-Fi network and controls Matter devices over the LAN. It can also reach Thread devices through an existing border router. |
+| **Wi-Fi only** | The ESP joins your Wi-Fi network and controls Matter devices over the LAN. It can also reach Thread devices through an existing border router. |
 | **Wi-Fi + Thread · Experimental** | The ESP joins both networks and runs ESPHome's built-in Thread border router, providing routing and discovery between the surviving mesh and LAN. |
 
 Direct and fallback reflexes work the same way in all three configurations. Wi-Fi operation still needs a working access point and LAN; reaching Thread devices from a Wi-Fi-only ESP also needs a border router. In dual mode, the ESP can provide that border-router role itself, including when the HA host and its border router go offline.
 
 Thread-to-Thread control is designed to keep working without the LAN or an external border router, provided the remaining mesh stays connected. In dual mode, battery-powered devices may need time to find a new parent after a router disappears.
 
-Wi-Fi-only operation has been tested on a physical XIAO with HA Core stopped. Wi-Fi and dual-mode outage and recovery scenarios also have emulator coverage; dual-mode radio coexistence and sleepy-device handover still need hardware validation.
+On a physical XIAO ESP32-C6, Wi-Fi-only rules ran with HA Core offline. In combined mode the XIAO forwarded traffic to a Thread button and received real button presses over Thread that controlled a simulated LAN lamp. Physical tests have yet to cover sleepy-device failover to the XIAO as the sole surviving border router or long-term reliability.
 
 ## Direct and fallback reflexes
 
