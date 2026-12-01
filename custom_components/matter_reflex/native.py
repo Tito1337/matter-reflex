@@ -109,13 +109,19 @@ async def read_status(client, node_id, *, include_ready=False):
             paths.append(PEERS_PATH)
     if include_ready:
         paths.append(READY_PATH)
-    try:
-        data = await client.read_attribute(node_id, paths)
-    except CHANNEL_ERRORS:
-        if len(paths) == len(STATUS_PATHS):
-            raise
-        # Some servers reject the whole batch when one vendor field is unknown.
-        data = await client.read_attribute(node_id, list(STATUS_PATHS))
+    while True:
+        try:
+            data = await client.read_attribute(node_id, paths)
+            break
+        except CHANNEL_ERRORS:
+            # Preserve the existing ownership mask when only the new diagnostics
+            # are unsupported. Fall back to base fields only if readiness also fails.
+            if PEERS_PATH in paths:
+                paths = [path for path in paths if path != PEERS_PATH]
+            elif READY_PATH in paths:
+                paths = [path for path in paths if path != READY_PATH]
+            else:
+                raise
     if not isinstance(data, dict):
         raise ReflexError("Matter Server returned an invalid status snapshot")
     status = {"node_id": f"{node_id:016x}"}

@@ -16,6 +16,8 @@ from .transport import CHANNEL_ERRORS, ReflexError, is_reflex, peer_counts
 # them for reads without forwarding changes. Bound the staleness on that path.
 UNCONFIRMED_INTERVAL = 300
 RETRY_INTERVAL = 60
+PEER_POLL_INTERVAL = 30
+STATUS_REFRESH_TIMEOUT = 10
 
 
 class StatusMonitor:
@@ -32,6 +34,7 @@ class StatusMonitor:
         self.inflight_mask = 0xFFFFFFFF
         self.bound_node = None
         self.software_version = None
+        self.peers_supported = False
         self.removed = False
         self.reported_fields = set()
         self.check_expiration = False
@@ -86,7 +89,15 @@ class StatusMonitor:
         )
         if version != self.software_version:
             self.software_version = version
+            if type(version) is int:
+                self.peers_supported = version >= 7
             self.runtime.activity.wake.set()
+            self.wake.set()
+        if node:
+            attrs = node.node_data.attributes.get(native.PREFIX + "65531")
+            if isinstance(attrs, list) and 10 in attrs and not self.peers_supported:
+                self.peers_supported = True
+                self.wake.set()
         if self.client is client and self.bound_node is node:
             return
         self.detach()
@@ -154,7 +165,12 @@ class StatusMonitor:
 
     def publish(self, status):
         rt = self.runtime
+        previous_peers = peer_counts(rt.status)
         if status is not None:
+            if "peers" in status:
+                # Remember capability across a failed supplemental API read.
+                # Missing data in one snapshot does not mean older firmware.
+                self.peers_supported = True
             # Keep the last verified ownership through a transient disconnect.
             # The reciprocal lease independently bounds how long HA will yield.
             if self.ready_hash != status["hash"]:
@@ -181,6 +197,12 @@ class StatusMonitor:
                 rt.activity.wake.set()
             rt.status = status
             rt.notify()
+            if self.peer_poll() is not None and (
+                previous_peers is None or previous_peers[0] == previous_peers[1]
+            ):
+                # A confirmed stream may be sleeping indefinitely. Reports and
+                # independent confirmation reads must both arm recovery polling.
+                self.wake.set()
             if (
                 status is not None
                 and rt.target_hash is not None
@@ -254,7 +276,7 @@ class StatusMonitor:
             self.inflight_mask = 0xFFFFFFFF
             ready_sequence = self.last_ready_report[0]
             generation, sequence = self.generation, self.sequence
-            async with asyncio.timeout(10):
+            async with asyncio.timeout(STATUS_REFRESH_TIMEOUT):
                 latest = await self.runtime.read_status(client)
             if generation != self.generation:
                 raise ReflexError("Matter connection changed during status refresh")
@@ -294,7 +316,10 @@ class StatusMonitor:
             and self.reported_fields.issuperset(native.STATUS_PATHS.values())
             and rt.native_status_readable
             and rt.status is not None
-            and ("peers" not in rt.status or "peers" in self.reported_fields)
+            and (
+                not self.peers_supported
+                or ("peers" in rt.status and "peers" in self.reported_fields)
+            )
         )
 
     def readiness_poll(self):
@@ -309,6 +334,12 @@ class StatusMonitor:
             return None
         return 4 if self.ready_mask != rt.direct_mask else 30
 
+    def peer_poll(self):
+        counts = peer_counts(self.runtime.status)
+        return (
+            PEER_POLL_INTERVAL if counts is not None and counts[0] < counts[1] else None
+        )
+
     async def run(self):
         force = True
         while True:
@@ -317,9 +348,9 @@ class StatusMonitor:
                 self.runtime.channel is not None and not self.removed
             )
             delay = None
-            counts = peer_counts(self.runtime.status)
-            missing_peers = counts is not None and counts[0] < counts[1]
-            if route and (force or not self.confirmed or self.readiness_poll() or missing_peers):
+            if route and (
+                force or not self.confirmed or self.readiness_poll() or self.peer_poll()
+            ):
                 try:
                     latest = await self.refresh(self.client if self.online else None)
                 except CHANNEL_ERRORS:
@@ -329,9 +360,9 @@ class StatusMonitor:
                 else:
                     if not self.confirmed:
                         delay = UNCONFIRMED_INTERVAL
-                    counts = peer_counts(latest)
-                    if counts is not None and counts[0] < counts[1]:
-                        delay = min(delay, 30) if delay else 30
+                    peer_delay = self.peer_poll()
+                    if peer_delay is not None:
+                        delay = min(delay, peer_delay) if delay else peer_delay
                     readiness_delay = self.readiness_poll()
                     if readiness_delay is not None:
                         delay = (

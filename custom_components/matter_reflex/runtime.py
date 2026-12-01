@@ -36,6 +36,9 @@ from .wire import digest, encode
 
 _LOGGER = logging.getLogger(__name__)
 EMPTY_IMAGE_HASH = digest(encode([]))
+# Native status uses at most three seconds; optional enrichment must leave room
+# inside the monitor’s ten-second overall refresh deadline.
+SUPPLEMENTAL_STATUS_TIMEOUT = 3
 
 
 class Runtime:
@@ -284,9 +287,16 @@ class Runtime:
                     "peers" in latest and (not self.direct_mask or "ready" in latest)
                 ):
                     return latest
-                # Some Matter servers only expose the original vendor attributes.
+                # Only optional enrichment gets the shorter deadline. If ESPHome
+                # must supply direct readiness, retain the overall refresh budget.
+                timeout = (
+                    SUPPLEMENTAL_STATUS_TIMEOUT
+                    if not self.direct_mask or "ready" in latest
+                    else None
+                )
                 try:
-                    return await self.channel.status(client)
+                    async with asyncio.timeout(timeout):
+                        return await self.channel.status(client)
                 except CHANNEL_ERRORS:
                     return latest
         if self.channel is None:

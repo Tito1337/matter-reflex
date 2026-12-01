@@ -222,3 +222,52 @@ async def test_controller_rejecting_only_peer_attribute_keeps_base_status(status
     observed = await native.read_status(client, 31)
     assert observed["hash"] == "a" * 64 and observed["executions"] == 0
     assert "peers" not in observed
+
+
+@pytest.mark.asyncio
+async def test_batch_rejection_of_peers_preserves_direct_readiness():
+    node = SimpleNamespace(
+        node_data=SimpleNamespace(
+            attributes={native.PREFIX + "65531": [2, 3, 4, 9, 10]}
+        )
+    )
+    base = {path: snapshot()[key] for path, key in native.STATUS_PATHS.items()}
+
+    async def read(_node, paths):
+        if native.PEERS_PATH in paths:
+            raise ReflexError("controller cannot read optional peers")
+        assert native.READY_PATH in paths
+        return {**base, native.READY_PATH: 1}
+
+    client = SimpleNamespace(
+        get_node=Mock(return_value=node), read_attribute=AsyncMock(side_effect=read)
+    )
+    status = await native.read_status(client, 31, include_ready=True)
+    assert status["ready"] == 1 and "peers" not in status
+    assert client.read_attribute.await_args.args[1] == [
+        *native.STATUS_PATHS,
+        native.READY_PATH,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_batch_rejections_can_fall_back_through_both_optional_fields():
+    node = SimpleNamespace(
+        node_data=SimpleNamespace(
+            attributes={native.PREFIX + "65531": [2, 3, 4, 9, 10]}
+        )
+    )
+    base = {path: snapshot()[key] for path, key in native.STATUS_PATHS.items()}
+
+    async def read(_node, paths):
+        if native.PEERS_PATH in paths or native.READY_PATH in paths:
+            raise ReflexError("optional attribute unsupported")
+        return base
+
+    client = SimpleNamespace(
+        get_node=Mock(return_value=node), read_attribute=AsyncMock(side_effect=read)
+    )
+    status = await native.read_status(client, 31, include_ready=True)
+    assert status["hash"] == snapshot()["hash"]
+    assert "ready" not in status and "peers" not in status
+    assert len(client.read_attribute.await_args_list) == 3
