@@ -44,7 +44,7 @@
     },
     "peers": {
       "title": "Matter Reflex cannot reach required peers",
-      "description": "{detail} Synchronized confirms the installed rules and permissions, not peer connectivity. Check the board\u2019s Thread connection, the border router\u2019s DNS-SD discovery proxy, and the affected devices. Open the ESPHome USB log for discovery or session errors. Reflex clears this warning when every required peer is subscribed."
+      "description": "{detail} Synchronized confirms the installed rules and permissions, not peer connectivity. Check the board\u2019s network connection, DNS-SD discovery, and the affected devices. For Thread, also check the border router\u2019s discovery proxy. Open the ESPHome USB log for discovery or session errors. Reflex clears this warning when every required peer is subscribed."
     }
   },
   "entity": {

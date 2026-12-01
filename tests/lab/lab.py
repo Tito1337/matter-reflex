@@ -293,7 +293,7 @@ def main():
     takeover.add_argument(
         "--peer-outage",
         action="store_true",
-        help="verify the delayed connectivity Repair with only the target unreachable (requires nft/nsenter)",
+        help="verify the delayed connectivity Repair with only the target unreachable (standalone Thread; requires nft/nsenter)",
     )
     takeover.add_argument(
         "--cold-boots",
@@ -369,6 +369,8 @@ def main():
         else:
             if args.cold_boots < 0:
                 parser.error("--cold-boots must be nonnegative")
+            if args.peer_outage and args.transport != "thread":
+                parser.error("--peer-outage requires --transport thread")
             if args.toggle_recovery and args.transport != "thread":
                 parser.error("--toggle-recovery requires --transport thread")
             if args.toggle_recovery and args.policy != "direct":

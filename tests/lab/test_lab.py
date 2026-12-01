@@ -228,3 +228,27 @@ def test_peer_repair_grace_allows_sampling_tolerance(elapsed):
         )
         == elapsed
     )
+
+
+@pytest.mark.parametrize("transport", ["wifi", "combined"])
+def test_peer_outage_requires_standalone_thread(transport, monkeypatch, capsys):
+    import sys
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "lab.py",
+            "takeover",
+            "--mode",
+            "fallback",
+            "--transport",
+            transport,
+            "--peer-outage",
+        ],
+    )
+    monkeypatch.setattr(lab.signal, "signal", lambda *_: None)
+    with pytest.raises(SystemExit) as exc:
+        lab.main()
+    assert exc.value.code == 2
+    assert "--peer-outage requires --transport thread" in capsys.readouterr().err
