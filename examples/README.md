@@ -14,11 +14,12 @@ In your Device Builder configuration, import the board package at the revision b
 
 ```yaml
 packages:
-  reflex: github://Tito1337/matter-reflex/examples/xiao-base.yaml@70502fffa47de275665efb7484baf1098e541c8b
-  management: github://Tito1337/matter-reflex/examples/encrypted-api.yaml@70502fffa47de275665efb7484baf1098e541c8b
-  updates: github://Tito1337/matter-reflex/examples/ota.yaml@70502fffa47de275665efb7484baf1098e541c8b
+  reflex: github://Tito1337/matter-reflex/examples/xiao-base.yaml@11b1c497830ed1dd99df9a8de935dec434ece950
+  management: github://Tito1337/matter-reflex/examples/encrypted-api.yaml@11b1c497830ed1dd99df9a8de935dec434ece950
+  updates: github://Tito1337/matter-reflex/examples/ota.yaml@11b1c497830ed1dd99df9a8de935dec434ece950
 
 substitutions:
+  reflex_source: github://Tito1337/matter-reflex@11b1c497830ed1dd99df9a8de935dec434ece950
   reflex_api_key: !secret reflex_api_key
 
 esphome:
@@ -28,7 +29,7 @@ openthread:
   tlv: !secret thread_tlv
 ```
 
-The pinned revision selects the Reflex code and its tested Matter dependency. The checkout examples override the component source to build local changes.
+Keep the package revisions and `reflex_source` together: the latter explicitly selects the Reflex component, including peer connectivity reports. The checkout examples override the component source to build local changes.
 
 The package defines an internal binary sensor named `reflex_active`. Its `on_press` and `on_release` automations light the XIAO user LED at takeover and turn it off at handback. The packaged `on_rule_result` automation logs each rule ID, source event number and command status over USB. Status zero means success. [Command result codes](../docs/troubleshooting.md)
 

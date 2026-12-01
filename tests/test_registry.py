@@ -16,8 +16,10 @@ PREFIX = "0123456789ABCDEF-000000000000001C-MatterNodeDevice-"
 def setup_registry(monkeypatch):
     entities = {}
     registry = Mock(async_get=entities.get)
-    devices = Mock()
-    devices.async_get_device.return_value = SimpleNamespace(id="reflex-device")
+    devices = Mock(spec_set=["async_get_device_by_identifier"])
+    devices.async_get_device_by_identifier.return_value = SimpleNamespace(
+        id="reflex-device"
+    )
     monkeypatch.setattr(er, "async_get", lambda _: registry)
     monkeypatch.setattr(dr, "async_get", lambda _: devices)
     monkeypatch.setattr(
@@ -73,13 +75,12 @@ def test_existing_controls_are_disabled_by_identity_not_entity_name(setup_regist
             "switch.renamed_outlet",
         )
     ]
-    ctx.devices.async_get_device.assert_called_with(
-        identifiers={
-            (
-                "matter",
-                "deviceid_0123456789ABCDEF-000000000000001C-MatterNodeDevice",
-            )
-        }
+    ctx.devices.async_get_device_by_identifier.assert_called_with(
+        (
+            "matter",
+            "deviceid_0123456789ABCDEF-000000000000001C-MatterNodeDevice",
+        ),
+        "matter-entry",
     )
 
 
@@ -143,3 +144,21 @@ def test_late_discovery_and_listener_lifecycle(setup_registry):
         SimpleNamespace(data={"action": "create", "entity_id": "button.already_gone"})
     )
     ctx.registry.async_update_entity.assert_not_called()
+
+
+def test_missing_device_is_ignored_and_late_discovery_can_recover(setup_registry):
+    ctx = setup_registry
+    ctx.register("button.identify", "1-IdentifyButton-3-1")
+    ctx.devices.async_get_device_by_identifier.return_value = None
+
+    async_setup_entity_cleanup(ctx.hass, ctx.entry, ctx.server)
+    ctx.registry.async_update_entity.assert_not_called()
+
+    ctx.devices.async_get_device_by_identifier.return_value = SimpleNamespace(
+        id="reflex-device"
+    )
+    _, listener = ctx.hass.bus.async_listen.call_args.args
+    listener(SimpleNamespace(data={"action": "create", "entity_id": "button.identify"}))
+    ctx.registry.async_update_entity.assert_called_once_with(
+        "button.identify", disabled_by=er.RegistryEntryDisabler.INTEGRATION
+    )

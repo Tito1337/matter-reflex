@@ -1,6 +1,6 @@
 # Add Reflex to a Matter node. The device configuration owns its board and pins.
 substitutions:
-  reflex_source: github://Tito1337/matter-reflex@f19fedae2c1980cc25f077b85c01b53c41e3fcb9
+  reflex_source: github://Tito1337/matter-reflex@11b1c497830ed1dd99df9a8de935dec434ece950
 
 esphome:
   min_version: 2026.11.0
