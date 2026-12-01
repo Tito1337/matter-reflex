@@ -123,9 +123,11 @@ async def read_status(client, node_id, *, include_ready=False):
         value = data.get(path)
         validate_status_value(key, value)
         status[key] = value
-    if PEERS_PATH in data:
-        validate_status_value("peers", data[PEERS_PATH])
-        status["peers"] = data[PEERS_PATH]
+    peers = data.get(PEERS_PATH)
+    unsupported_peers = isinstance(peers, dict) and peers.get("Status") in (0x86, 0xC3)
+    if PEERS_PATH in data and not unsupported_peers:
+        validate_status_value("peers", peers)
+        status["peers"] = peers
     ready = data.get(READY_PATH)
     if include_ready and type(ready) is int and 0 <= ready <= 0xFFFFFFFF:
         status["ready"] = ready

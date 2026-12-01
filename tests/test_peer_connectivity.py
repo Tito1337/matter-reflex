@@ -202,3 +202,23 @@ def test_connectivity_entity_is_unavailable_for_old_firmware(setup):
     assert entity.available and entity.is_on is False
     del rt.status["peers"]
     assert not entity.available and entity.is_on is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [0x86, 0xC3])
+async def test_controller_rejecting_only_peer_attribute_keeps_base_status(status):
+    values = {
+        native.PREFIX + "2": "a" * 64,
+        native.PREFIX + "3": False,
+        native.PREFIX + "4": 0,
+        native.PEERS_PATH: {"Status": status},
+    }
+    node = SimpleNamespace(
+        node_data=SimpleNamespace(attributes={native.PREFIX + "65531": [2, 3, 4, 10]})
+    )
+    client = SimpleNamespace(
+        get_node=Mock(return_value=node), read_attribute=AsyncMock(return_value=values)
+    )
+    observed = await native.read_status(client, 31)
+    assert observed["hash"] == "a" * 64 and observed["executions"] == 0
+    assert "peers" not in observed
