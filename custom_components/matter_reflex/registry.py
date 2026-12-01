@@ -30,7 +30,9 @@ def async_setup_entity_cleanup(hass, entry, server_info):
             or entity.disabled_by is not None
         ):
             return
-        device = devices.async_get_device(identifiers={identifier})
+        device = devices.async_get_device_by_identifier(
+            identifier, entry.data["matter_entry_id"]
+        )
         if device is None or entity.device_id != device.id:
             return
         suffix = "-".join(entity.unique_id.rsplit("-", 4)[1:])

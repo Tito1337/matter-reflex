@@ -2,7 +2,7 @@
 
 For a fresh XIAO ESP32-C6, choose the installation method below. The network credentials you include select the mode at build time. All three modes use an ESPHome API encryption key for rule transfer.
 
-**ESPHome Device Builder.** Copy the pinned device YAML to your ESPHome configuration directory and place the matching `partitions-ota.csv` beside it. In Home Assistant these files live in `/config/esphome/`. Keep both Git references in the YAML. They select the board package and its matching Reflex component. Edit the device name and keep only the credential lines for your chosen mode. [Device Builder YAML](../examples/xiao-networks-device-builder.yaml) · [Download the matching partition table](https://raw.githubusercontent.com/Tito1337/matter-reflex/04ab21f7705f553eee791f026ba776d8db8af1ca/examples/partitions-ota.csv)
+**ESPHome Device Builder.** Copy the pinned device YAML to your ESPHome configuration directory and place the matching `partitions-ota.csv` beside it. In Home Assistant these files live in `/config/esphome/`. Keep both Git references in the YAML. They select the board package and its matching Reflex component. Edit the device name and keep only the credential lines for your chosen mode. [Device Builder YAML](../examples/xiao-networks-device-builder.yaml) · [Download the matching partition table](https://raw.githubusercontent.com/Tito1337/matter-reflex/11b1c497830ed1dd99df9a8de935dec434ece950/examples/partitions-ota.csv)
 
 **Linux checkout.** Create a device YAML in `examples/` alongside the network package. This configuration builds the component from the same checkout as the Home Assistant integration.
 

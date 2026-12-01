@@ -10,10 +10,11 @@ Merge the following into your existing YAML. The management package lets Home As
 
 ```yaml
 packages:
-  reflex: github://Tito1337/matter-reflex/examples/reflex.yaml@70502fffa47de275665efb7484baf1098e541c8b
-  management: github://Tito1337/matter-reflex/examples/encrypted-api.yaml@70502fffa47de275665efb7484baf1098e541c8b
+  reflex: github://Tito1337/matter-reflex/examples/reflex.yaml@11b1c497830ed1dd99df9a8de935dec434ece950
+  management: github://Tito1337/matter-reflex/examples/encrypted-api.yaml@11b1c497830ed1dd99df9a8de935dec434ece950
 
 substitutions:
+  reflex_source: github://Tito1337/matter-reflex@11b1c497830ed1dd99df9a8de935dec434ece950
   reflex_api_key: !secret reflex_api_key
 
 openthread:

@@ -1,12 +1,12 @@
 # Save partitions-ota.csv beside this device YAML. Keep the credentials for the networks you use.
 packages:
-  reflex: github://Tito1337/matter-reflex/examples/xiao-networks.yaml@04ab21f7705f553eee791f026ba776d8db8af1ca
+  reflex: github://Tito1337/matter-reflex/examples/xiao-networks.yaml@11b1c497830ed1dd99df9a8de935dec434ece950
 
 esphome:
   name: hallway-reflex
 
 substitutions:
-  reflex_source: github://Tito1337/matter-reflex@04ab21f7705f553eee791f026ba776d8db8af1ca
+  reflex_source: github://Tito1337/matter-reflex@11b1c497830ed1dd99df9a8de935dec434ece950
   reflex_api_key: !secret reflex_api_key
   reflex_wifi_ssid: !secret wifi_ssid
   reflex_wifi_password: !secret wifi_password
