@@ -43,6 +43,7 @@ class StatusMonitor:
         self.changes = {}
         self.wake = asyncio.Event()
         self.lock = asyncio.Lock()
+        self.worker_refresh_pending = False
         self.unsubscribe = []
 
     def start(self):
@@ -273,11 +274,20 @@ class StatusMonitor:
             if client is not None and client is not self.client:
                 raise ReflexError("Matter client changed before status refresh")
             previously_confirmed = self.confirmed
+            previous_reports_confirmed = self.reports_confirmed
             self.inflight_mask = 0xFFFFFFFF
             ready_sequence = self.last_ready_report[0]
             generation, sequence = self.generation, self.sequence
-            async with asyncio.timeout(STATUS_REFRESH_TIMEOUT):
-                latest = await self.runtime.read_status(client)
+            try:
+                async with asyncio.timeout(STATUS_REFRESH_TIMEOUT):
+                    latest = await self.runtime.read_status(client)
+            finally:
+                if previous_reports_confirmed and not self.reports_confirmed:
+                    # An identical ESPHome snapshot or a failed external check
+                    # must still restart both fallbacks after native reads fail.
+                    self.runtime.activity.wake.set()
+                    if not self.worker_refresh_pending:
+                        self.wake.set()
             if generation != self.generation:
                 raise ReflexError("Matter connection changed during status refresh")
             # A newer report can arrive while the API/IM read is in flight.
@@ -304,22 +314,31 @@ class StatusMonitor:
                     latest.pop("peers", None)
                 self.wake.set()
             self.publish(latest)
-            if previously_confirmed and not self.confirmed:
+            if (
+                not self.worker_refresh_pending
+                and previously_confirmed
+                and not self.confirmed
+            ):
                 self.wake.set()
             return latest
 
     @property
-    def confirmed(self):
+    def reports_confirmed(self):
+        """Required status reports are sufficient for event-driven activity."""
         rt = self.runtime
         return (
             self.online
             and self.reported_fields.issuperset(native.STATUS_PATHS.values())
             and rt.native_status_readable
             and rt.status is not None
-            and (
-                not self.peers_supported
-                or ("peers" in rt.status and "peers" in self.reported_fields)
-            )
+        )
+
+    @property
+    def confirmed(self):
+        # Optional diagnostic freshness controls status polling, not journal reads.
+        return self.reports_confirmed and (
+            not self.peers_supported
+            or ("peers" in self.runtime.status and "peers" in self.reported_fields)
         )
 
     def readiness_poll(self):
@@ -351,6 +370,9 @@ class StatusMonitor:
             if route and (
                 force or not self.confirmed or self.readiness_poll() or self.peer_poll()
             ):
+                # Include lock-wait time: an external confirmation must not
+                # leave a redundant wake for a worker already requesting status.
+                self.worker_refresh_pending = True
                 try:
                     latest = await self.refresh(self.client if self.online else None)
                 except CHANNEL_ERRORS:
@@ -374,6 +396,8 @@ class StatusMonitor:
                         self.check_expiration = False
                         if not latest["active"]:
                             delay = LEASE_SECONDS + 1
+                finally:
+                    self.worker_refresh_pending = False
             try:
                 async with asyncio.timeout(delay):
                     await self.wake.wait()
