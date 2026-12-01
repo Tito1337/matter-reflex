@@ -26,6 +26,10 @@ Store the referenced values in `examples/secrets.yaml`. Obtain the active Thread
 
 Build the device from the repository root with `./dev esphome compile examples/hallway.yaml` (if you named the device file `hallway.yaml`). Flash the fresh board over USB. Read its onboarding code from the ESPHome log and commission it on-network onto the same Home Assistant Matter fabric as its sources and targets. Add the encrypted ESPHome device to HA and select it if Reflex asks for a rules channel. The board handles direct and fallback rules over its Matter sessions in every mode. [On-network commissioning](../firmware/README.md#pair-with-home-assistant)
 
+## Keeping an existing Thread-only XIAO
+
+Keep your current Thread-only YAML and partition layout when updating. We compiled the existing `xiao-esp32c6.yaml` before and after the Wi-Fi changes with ESPHome 2026.11.0, ESP-IDF 5.5.6 and identical test credentials. Both builds selected Full Thread Device mode with the Matter Wi-Fi station and border routing disabled. The bootloader and partition table matched byte for byte. Both applications were 1,337,760 bytes and reported 174,748 bytes of RAM. The new `xiao-networks.yaml` package for fresh installations uses a different partition layout from this profile.
+
 ## Wi-Fi-only hardware test
 
 On 24 November 2026, a commissioned XIAO ESP32-C6 running the Wi-Fi-only profile subscribed to an IKEA BILRESA button and a KAJPLATS lamp on Thread through a Google TV Streamer border router. With Home Assistant Core stopped and Matter Server still running, long presses on buttons 1 and 2 turned the desk lamp on and off. Each desk-lamp rule returned Matter success exactly once. Across six distinct input events, the board reported nine successful rule results. The tester observed all six automations work and perceived slower responses than with Thread-only Reflex or Home Assistant. The test did not measure button-to-actuator latency.
@@ -40,6 +44,14 @@ The tester also observed the Streamer reboot during initial setup. Home Assistan
 | First to last logged command result for the lamp-off gesture (three rules) | 320 ms |
 
 The lamp result was logged first for the on gesture and last for the off gesture. The firmware logged each result on the ESPHome loop after the Matter response callback. Measuring the delay a person feels requires a timestamp for the press and an observation of the lamp changing. For a repeat comparison, use the same gesture, devices and placement for Thread-only Reflex, Wi-Fi-only Reflex and HA. The tested Wi-Fi firmware used ESPHome's `LIGHT` power saving. A second Wi-Fi run with `power_save_mode: none` can isolate that setting.
+
+A separate Wi-Fi-only run used a physical XIAO and two simulated LAN peers. All 64 On/Off commands arrived exactly once from the XIAO. This included 20 commands with both lab HA Core and Matter Server stopped and another 20 after a USB reset with both still offline. With both services online, the median time from the simulated button recognizing the gesture to the simulated lamp receiving the command was 143 ms across 20 actions.
+
+## Combined mode on a physical XIAO
+
+With the household border routers online, an independent LAN client sent 24 IPv6 echo requests to a battery-powered IKEA BILRESA through the XIAO. All 24 received replies. Packet capture identified the XIAO as the return hop for eight replies and another border router for the other 16. During one batch, a simulated LAN button also drove a simulated LAN lamp through the XIAO. All 20 commands arrived exactly once.
+
+In a separate test, the XIAO recorded the incoming interface and Matter event number for each BILRESA long press. Both reports arrived on Thread. The simulated LAN lamp received one On and one Off from the XIAO, each about 24 ms after the XIAO logged the long press. The interval from initial press to long press at the XIAO was 824 ms and 829 ms. These measurements cover the observed route and end at command receipt. Other topologies can select a different route.
 
 ## Live round trips to the Thread desk lamp
 
@@ -67,7 +79,7 @@ On 25 November 2026, a Wi-Fi-only ESPHome Reflex on ESP-EMU 1.2.0 ran a direct r
 
 The Wi-Fi driver accepted and reported each requested mode on one boot with established subscriptions. The four blocks ran in LIGHT, NONE, NONE, LIGHT order, with one warm-up and ten measured presses per block. All 44 presses delivered exactly one On command from Reflex. The 95th percentile uses the nearest rank. The 0.7 ms median difference is smaller than the variation within either mode. The earlier BILRESA test also involved a physical access point, a Thread border router and a real lamp. The lab did not measure that route or verify how closely the virtual AP reproduces buffering for a sleeping station. [Raw samples](../tests/lab/results/wifi-power-save.csv)
 
-To repeat the measurement on this branch, apply the [lab instrumentation patch](../tests/lab/results/wifi-power-save.patch) in a disposable checkout and run `REFLEX_LAB_WIFI_PS_BENCH=1 ./dev lab takeover --transport wifi --mode direct`.
+To repeat the measurement, apply the [lab instrumentation patch](../tests/lab/results/wifi-power-save.patch) in a disposable checkout and run `REFLEX_LAB_WIFI_PS_BENCH=1 ./dev lab takeover --transport wifi --mode direct`.
 
 ## Losing the HA host and its border router
 
