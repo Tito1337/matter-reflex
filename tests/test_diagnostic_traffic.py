@@ -347,3 +347,53 @@ async def test_readiness_checks_can_run_before_the_peer_diagnostic_interval(
     assert traffic.wire.read_attribute.await_count == expected
     assert traffic.rt.channel.status.await_count == expected
     traffic.rt.channel.activity.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fallback_fails,retry", [(False, 300), (True, 60)])
+async def test_status_worker_native_loss_preserves_cadence_and_failure_availability(
+    traffic,
+    fallback_fails,
+    retry,
+):
+    rt, clock = traffic.rt, traffic.clock
+    calls = []
+
+    async def supplemental(_):
+        calls.append(clock.now)
+        if len(calls) == 2 and fallback_fails:
+            raise ReflexError("both status transports failed")
+        if len(calls) >= 3:
+            await asyncio.Future()  # A duplicate request must not mask unavailability.
+        return dict(traffic.state)
+
+    rt.channel.status.side_effect = supplemental
+    await traffic.start()
+    traffic.wire.read_attribute.side_effect = ReflexError("native reads lost")
+    await clock.advance(300)
+    assert calls == [0, 300]
+    assert (rt.status is None) is fallback_fails
+    await clock.advance(retry - 1)
+    assert calls == [0, 300]
+    await clock.advance(1)
+    assert calls == [0, 300, 300 + retry]
+
+
+@pytest.mark.asyncio
+async def test_native_loss_during_readiness_poll_does_not_repeat_status_immediately(
+    traffic,
+):
+    rt, clock = traffic.rt, traffic.clock
+    rt.monitor.reported_fields.add("peers")
+    traffic.node.node_data.attributes[native.PREFIX + "65531"].append(10)
+    rt.monitor.ready_reported = False
+    await traffic.start()
+    traffic.wire.read_attribute.side_effect = ReflexError("native reads lost")
+    await clock.advance(30)
+    # One initial read plus one failed read through the optional-field retries.
+    assert traffic.wire.read_attribute.await_count == 4
+    rt.channel.status.assert_awaited_once()
+    await clock.advance(29)
+    rt.channel.status.assert_awaited_once()
+    await clock.advance(1)
+    assert rt.channel.status.await_count == 2

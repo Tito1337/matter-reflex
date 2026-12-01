@@ -268,7 +268,7 @@ class StatusMonitor:
                     self.wake.set()
             self.publish(updated)
 
-    async def refresh(self, client):
+    async def refresh(self, client, *, wake_status=True):
         async with self.lock:
             if client is not None and client is not self.client:
                 raise ReflexError("Matter client changed before status refresh")
@@ -285,7 +285,8 @@ class StatusMonitor:
                     # An identical ESPHome snapshot or a failed external check
                     # must still restart both fallbacks after native reads fail.
                     self.runtime.activity.wake.set()
-                    self.wake.set()
+                    if wake_status:
+                        self.wake.set()
             if generation != self.generation:
                 raise ReflexError("Matter connection changed during status refresh")
             # A newer report can arrive while the API/IM read is in flight.
@@ -312,7 +313,7 @@ class StatusMonitor:
                     latest.pop("peers", None)
                 self.wake.set()
             self.publish(latest)
-            if previously_confirmed and not self.confirmed:
+            if wake_status and previously_confirmed and not self.confirmed:
                 self.wake.set()
             return latest
 
@@ -365,7 +366,11 @@ class StatusMonitor:
                 force or not self.confirmed or self.readiness_poll() or self.peer_poll()
             ):
                 try:
-                    latest = await self.refresh(self.client if self.online else None)
+                    # This loop recomputes its delay after the read; only
+                    # external refreshes need to wake it on confidence loss.
+                    latest = await self.refresh(
+                        self.client if self.online else None, wake_status=False
+                    )
                 except CHANNEL_ERRORS:
                     if not self.wake.is_set():
                         self.publish(None)
