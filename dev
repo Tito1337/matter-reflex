@@ -4,7 +4,7 @@ set -euo pipefail
 project=$(cd -- "$(dirname -- "$0")" && pwd -P)
 idf_image=docker.io/espressif/idf:v5.5.4
 matter_image=docker.io/espressif/esp-matter@sha256:c4634244a189eebd315de90bf2719310d1de78da833952e3dcb61c384bebab24
-ha_image=localhost/matter-reflex-ha:2026.11.1
+ha_image=localhost/matter-reflex-ha:test
 # Matter Server 1.5.5, shared by the offline packet test and CI.
 controller_image=ghcr.io/matter-js/matterjs-server@sha256:52a3a08f99edafa742d356891515c52a98fc9ffeb9e60fdaca937005f93f3a10
 podman_cmd=(podman --cgroup-manager=cgroupfs)
@@ -12,6 +12,10 @@ run=(run --rm -i --volume "$project:/work:z" --workdir /work)
 if [[ -t 0 && -t 1 ]]; then
     run+=(-t)
 fi
+
+build_ha_image() {
+    "${podman_cmd[@]}" build --pull=newer -f "$project/tools/Containerfile.ha" -t "$ha_image" "$project/tools"
+}
 
 mode=${1:-}
 if (( $# )); then shift; fi
@@ -29,13 +33,13 @@ esac
 
 case "$mode" in
     esphome)
-        exec "${podman_cmd[@]}" run --rm -i \
+        exec "${podman_cmd[@]}" run --rm -i --pull=newer \
             --volume "$project/examples:/config/examples:z" \
             --volume "$project/components:/config/components:ro,z" \
             --volume "$project/firmware/partitions.csv:/config/firmware/partitions.csv:ro,z" \
             --volume reflex-esphome-cache:/cache --workdir /config \
             --env ESPHOME_DEFAULT_COMPILE_PROCESS_LIMIT \
-            ghcr.io/esphome/esphome:2026.11.0 "$@"
+            ghcr.io/esphome/esphome:stable "$@"
         ;;
     factory)
         install -d -m 0700 "$private_board"
@@ -77,7 +81,7 @@ case "$mode" in
             # The two emulators read the build products throughout the run.
             exec 9>"$project/firmware/build/reflex-lab/run.lock"
             flock 9
-            "${podman_cmd[@]}" build -f "$project/tools/Containerfile.ha" -t "$ha_image" "$project/tools"
+            build_ha_image
         fi
         exec python3 "$project/tests/lab/lab.py" "$@"
         ;;
@@ -104,8 +108,11 @@ case "$mode" in
     ha)
         exec "${podman_cmd[@]}" "${run[@]}" --network none --entrypoint "" "$ha_image" "$@"
         ;;
+    ha-build)
+        build_ha_image
+        ;;
     *)
-        echo "Usage: ./dev {esphome|matter|matter-usb|factory|idf|usb|ha|lab|test-lease|test-sensors} command [arguments...]" >&2
+        echo "Usage: ./dev {esphome|matter|matter-usb|factory|idf|usb|ha|ha-build|lab|test-lease|test-sensors} [command] [arguments...]" >&2
         exit 2
         ;;
 esac

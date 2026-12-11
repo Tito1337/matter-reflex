@@ -24,8 +24,8 @@ cp examples/{reflex,xiao-base,xiao-networks,encrypted-api,ota,xiao-esp32c6-manag
 
 key=$(head -c 32 /dev/urandom | base64)
 if [[ $profile != wifi ]]; then
-    dataset=$(podman --cgroup-manager=cgroupfs run --rm -i --network none \
-        --entrypoint python ghcr.io/esphome/esphome:2026.11.0 - < tests/lab/c6/dataset.py)
+    dataset=$(podman --cgroup-manager=cgroupfs run --rm -i --network none --pull=newer \
+        --entrypoint python ghcr.io/esphome/esphome:stable - < tests/lab/c6/dataset.py)
     printf "thread_tlv: '%s'\n" "$dataset" > "$scratch/examples/secrets.yaml"
 fi
 printf "reflex_api_key: '%s'\n" "$key" >> "$scratch/examples/secrets.yaml"

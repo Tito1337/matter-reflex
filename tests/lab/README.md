@@ -10,10 +10,10 @@ From the repository root on Linux with rootless Podman, run the protocol check. 
 ./dev lab smoke
 ```
 
-For a full Home Assistant check, install Python 3 on the host and build the project's pinned HA test image. On NixOS, `nix-shell -p python3` supplies the host interpreter. The command starts a fresh HA instance, Matter Server and both peers on an internal IPv6 Podman network. It commissions through HA, discovers the fixture entities, installs seven labeled automations and checks HA’s commands at the actuators. It then stops Matter Server, verifies that both peers remain available and quiet, restarts the server and repeats the gestures and sensor changes. It cleans up its containers and network when it exits. Podman needs IPv6 bridge networking for this check.
+For a full Home Assistant check, install Python 3 on the host and build the HA test image from the upstream `stable` image. On NixOS, `nix-shell -p python3` supplies the host interpreter. The command starts a fresh HA instance, Matter Server and both peers on an internal IPv6 Podman network. It commissions through HA, discovers the fixture entities, installs seven labeled automations and checks HA’s commands at the actuators. It then stops Matter Server, verifies that both peers remain available and quiet, restarts the server and repeats the gestures and sensor changes. It cleans up its containers and network when it exits. Podman needs IPv6 bridge networking for this check.
 
 ```sh
-podman --cgroup-manager=cgroupfs build -f tools/Containerfile.ha -t localhost/matter-reflex-ha:2026.11.1 tools
+./dev ha-build
 ./dev lab smoke-ha
 ```
 
@@ -30,7 +30,7 @@ Run the firmware regression locally on Linux x86-64 or AArch64. Select one mode 
 
 For a hosted run, select **Actions → ESP32-C6 firmware → Run workflow** and choose a mode. The menu defaults to direct. The full emulator runs only on request.
 
-The first run builds the pinned HA test image, downloads a checksum-pinned ESP-EMU release, builds this checkout’s ESP32-C6 firmware and builds ESP-IDF’s OpenThread border router example. Later runs reuse the builds under `firmware/build`. The host needs Python 3, rootless Podman with IPv6 networking, and a usable `/dev/net/tun`. The TAP and IPv6 route settings belong to a disposable container network namespace. Each run generates fresh factory data, fabric credentials and a Home Assistant instance. No board, USB forwarding, household credentials or live HA instance is required.
+Each run builds the HA test image from the upstream `stable` image. The first run downloads a checksum-pinned ESP-EMU release, builds this checkout’s ESP32-C6 firmware and builds ESP-IDF’s OpenThread border router example. Later runs reuse the builds under `firmware/build`. The host needs Python 3, rootless Podman with IPv6 networking, and a usable `/dev/net/tun`. The TAP and IPv6 route settings belong to a disposable container network namespace. Each run generates fresh factory data, fabric credentials and a Home Assistant instance. No board, USB forwarding, household credentials or live HA instance is required.
 
 Two emulator processes exchange 802.15.4 frames. The runner provisions the unmodified Reflex firmware through its USB console, waits for routed IPv6 and commissions it with the button and targets. The installed HA integration renews the lease over Matter. The disposable controller loads the Reflex vendor-cluster schema so the normal HA setup flow transfers rules over authenticated Matter sessions. The runner does not provision an HTTP key or open a management HTTP listener. The button, targets and controller run in independent processes. The test stops the Matter Server container, keeps the virtual Thread network alive and drives both gestures and all five sensor changes in each phase.
 
