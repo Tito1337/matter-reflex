@@ -43,10 +43,10 @@ The ESPHome firmware exposes encrypted native-API management; HTTP management an
 
 ## Check the integration and shared engine
 
-From a Linux checkout with rootless Podman, build the Home Assistant test image first. You can run the software tests without a USB board, a Home Assistant instance, or Thread credentials.
+From a Linux checkout with rootless Podman, build the Home Assistant test image first. Run `./dev ha-build` again to refresh it from the upstream `stable` image. The software tests run without a USB board, a Home Assistant instance, or Thread credentials.
 
 ```sh
-podman --cgroup-manager=cgroupfs build -f tools/Containerfile.ha -t localhost/matter-reflex-ha:2026.11.1 tools
+./dev ha-build
 ./dev ha python -m pytest -q
 ./dev ha ruff check custom_components/matter_reflex tests tools/board_console.py
 ```

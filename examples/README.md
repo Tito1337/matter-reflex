@@ -1,6 +1,6 @@
 # Matter Reflex for the ESPHome XIAO ESP32-C6
 
-The [board configuration](xiao-esp32c6.yaml) uses ESPHome 2026.11.0 and pins the community Matter component to a Git revision. ESPHome owns Thread and commissioning. The local `matter_reflex` component registers endpoints 1 and 2, runs the shared firmware engine, and receives the four-second lease renewals through Matter Server. Home Assistant still compiles the labeled automations and grants the board access to the peers.
+The [board configuration](xiao-esp32c6.yaml) requires ESPHome 2026.11.0 or later and pins the community Matter component to a Git revision. ESPHome owns Thread and commissioning. The local `matter_reflex` component registers endpoints 1 and 2, runs the shared firmware engine, and receives the four-second lease renewals through Matter Server. Home Assistant still compiles the labeled automations and grants the board access to the peers.
 
 For a board that already runs ESPHome, [add Reflex to your existing node](../docs/esphome-component.md). The board-independent package lets you choose the sensors, GPIOs and endpoints.
 
@@ -78,7 +78,7 @@ Existing encrypted ESPHome and native Matter configurations continue to work. An
 
 1. Clone the repository. The external component includes the shared C++ sources.
 2. Create `examples/secrets.yaml` with two quoted strings. Set `thread_tlv` to the active operational dataset of the test mesh and `reflex_api_key` to a unique ESPHome API encryption key. Add the board to the ESPHome integration with that key before setting up Matter Reflex. Both values are embedded in the compiled image. [Obtaining the Thread dataset](../firmware/README.md#join-the-thread-network)
-3. From the repository root, build with the pinned ESPHome container and rootless Podman.
+3. From the repository root, build with the ESPHome `stable` container and rootless Podman. The build checks for a newer stable image at each invocation.
 
 ```sh
 ./dev esphome compile examples/xiao-esp32c6.yaml
@@ -86,7 +86,7 @@ Existing encrypted ESPHome and native Matter configurations continue to work. An
 
 ## Test on a spare board
 
-Use a spare XIAO or back up the full flash before switching a deployed board. The ESPHome example uses a different partition layout and commissioning data. With ESPHome 2026.11.0 installed on the USB host, choose the intended device explicitly.
+Use a spare XIAO or back up the full flash before switching a deployed board. The ESPHome example uses a different partition layout and commissioning data. Install the current stable ESPHome release on the USB host and choose the intended device explicitly.
 
 ```sh
 esphome run examples/xiao-esp32c6.yaml --device /dev/serial/by-id/YOUR_SPARE_XIAO
