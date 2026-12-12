@@ -453,7 +453,7 @@ async def async_compile(
         raise RuntimeError("Matter server information is unavailable")
     configured_boards = [
         board
-        for board in hass.config_entries.async_entries(DOMAIN)
+        for board in hass.config_entries.async_entries(DOMAIN, include_disabled=True)
         if board.data.get("fabric") == client.server_info.compressed_fabric_id
     ]
     endpoints = {

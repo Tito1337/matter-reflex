@@ -352,9 +352,12 @@ class Runtime:
             else:
                 self.notify()
 
-    async def sync(self):
+    async def sync(self, *, force=False):
         # A removal request must wait for any in-flight image transfer.
         async with self.sync_lock:
+            if force and self.acl_synced:
+                self.acl_synced = False
+                self.notify()
             await self._synchronize()
 
     async def _synchronize(self):
@@ -421,6 +424,8 @@ class Runtime:
         if (
             previously_verified
             and observed["hash"] == expected
+            # Recheck the local inventory for returning peers during retirement.
+            and not (self.entry.data.get("retiring") and self.acls.records)
             and self.last_sync
             and (datetime.now(UTC) - self.last_sync).total_seconds() < 3600
         ):

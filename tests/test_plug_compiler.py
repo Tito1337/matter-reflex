@@ -120,10 +120,19 @@ async def compile_plug(
         cfg["conditions"] = conditions
     if not tagged:
         automation.labels.clear()
+
+    def entries(domain, *, include_disabled=True):
+        if domain != "matter_reflex":
+            return []
+        return [
+            board for board in boards
+            if include_disabled or getattr(board, "disabled_by", None) is None
+        ]
+
     hass = SimpleNamespace(
         config_entries=SimpleNamespace(
             async_get_entry=lambda _: SimpleNamespace(runtime_data=runtime),
-            async_entries=lambda domain: boards if domain == "matter_reflex" else [],
+            async_entries=entries,
         ),
         states=SimpleNamespace(
             get=lambda _: SimpleNamespace(state="on", attributes={})
@@ -236,8 +245,9 @@ async def test_reflex_label_alone_selects_fallback(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("second_matter_entry", ["fabric", "other-matter-entry"])
 @pytest.mark.parametrize("disabled", [None, "user"])
+@pytest.mark.parametrize("retiring", [False, True])
 async def test_label_fallback_requires_selection_with_multiple_boards(
-    monkeypatch, second_matter_entry, disabled
+    monkeypatch, second_matter_entry, disabled, retiring
 ):
     boards = [
         SimpleNamespace(
@@ -246,7 +256,7 @@ async def test_label_fallback_requires_selection_with_multiple_boards(
         ),
         SimpleNamespace(
             entry_id="board-b",
-            data={"fabric": 2, "matter_entry_id": second_matter_entry},
+            data={"fabric": 2, "matter_entry_id": second_matter_entry, "retiring": retiring},
             disabled_by=disabled,
         ),
     ]

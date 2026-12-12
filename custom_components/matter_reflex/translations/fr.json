@@ -120,6 +120,10 @@
         "config_entry_id": {
           "name": "Intégration",
           "description": "L’intégration Matter Reflex chargée à retirer."
+        },
+        "acknowledge_removed_peers": {
+          "name": "Appareils définitivement retirés",
+          "description": "Après vérification, saisissez tous les identifiants décimaux indiqués, séparés par des virgules. Vous acceptez que les permissions puissent encore exister."
         }
       }
     },
@@ -138,8 +142,20 @@
     "entry_not_loaded": {
       "message": "Sélectionnez une intégration Matter Reflex chargée."
     },
+    "removal_timeout": {
+      "message": "La synchronisation ou le retrait des autorisations a dépassé le délai imparti. Le retrait reste activé. Gardez l’intégration installée, vérifiez la connexion des appareils et réessayez."
+    },
     "removal_failed": {
       "message": "Le retrait n’a pas été confirmé. Laissez Matter Reflex installé, reconnectez la carte et ses appareils, puis réessayez Préparer la suppression. Le retrait reste activé. Erreur signalée — {error}."
+    },
+    "invalid_acknowledgement": {
+      "message": "Lancez d’abord Préparer la suppression. Lors du nouvel essai, saisissez chaque identifiant décimal indiqué une seule fois, séparé par des virgules."
+    },
+    "removed_peers": {
+      "message": "Le retrait des permissions reste à vérifier pour les nœuds Matter {nodes}. Rétablissez la connexion et réessayez. Si leur suppression définitive est confirmée, saisissez ces identifiants exacts dans Appareils définitivement retirés pour accepter le risque résiduel."
+    },
+    "commissioned_peer": {
+      "message": "Un appareil associé a encore des permissions à vérifier. Reconnectez-le et réessayez sans confirmation."
     }
   }
 }

@@ -5,6 +5,10 @@ prepare_removal:
       selector:
         config_entry:
           integration: matter_reflex
+    acknowledge_removed_peers:
+      required: false
+      selector:
+        text:
 resume:
   fields:
     config_entry_id:

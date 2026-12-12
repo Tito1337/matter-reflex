@@ -425,3 +425,40 @@ async def test_retirement_waits_for_previous_transfer_and_survives_restart(monke
     await restarted.sync()
     assert restarted.rules_synchronized and installed[-1] == encode([])
     compile_rules.assert_awaited_once()
+
+    # Exercise the actual service and permission ledger across resume,
+    # permanent peer removal, acknowledgement and a returning device.
+    from homeassistant.config_entries import ConfigEntryState
+    from homeassistant.exceptions import ServiceValidationError
+
+    from custom_components.matter_reflex import async_setup
+
+    entry.domain = "matter_reflex"
+    entry.state = ConfigEntryState.LOADED
+    entry.runtime_data = restarted
+    entry.setup_lock = asyncio.Lock()
+    hass.config_entries = SimpleNamespace(
+        async_get_entry=lambda _: entry,
+        async_update_entry=lambda selected, data: setattr(selected, "data", data),
+    )
+    assert await async_setup(hass, {})
+
+    async def call(name, **fields):
+        await hass.services.async_call(
+            entry.domain, name, {"config_entry_id": entry.entry_id, **fields}, blocking=True
+        )
+
+    await call("resume")
+    assert restarted.dirty.is_set()
+    await restarted.sync()
+    assert installed[-1] == image and store.value["15"]["owned"]
+    client.get_nodes = lambda: [SimpleNamespace(node_id=SUBJECT)]
+    with pytest.raises(ServiceValidationError) as missing:
+        await call("prepare_removal")
+    assert missing.value.translation_placeholders["nodes"] == "15"
+    assert installed[-1] == encode([]) and store.value["15"]["owned"]
+    await call("prepare_removal", acknowledge_removed_peers="15")
+    assert store.value["15"]["owned"] and client.rows != [ADMIN]
+    client.get_nodes = lambda: [SimpleNamespace(node_id=15)]
+    await restarted.sync()
+    assert not store.value and client.rows == [ADMIN]

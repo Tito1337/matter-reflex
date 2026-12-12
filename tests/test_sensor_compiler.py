@@ -139,7 +139,7 @@ async def test_registry_sensor_to_light(
     }
     hass = SimpleNamespace(
         config_entries=SimpleNamespace(
-            async_entries=lambda _: [],
+            async_entries=lambda _, include_disabled=True: [],
             async_get_entry=lambda _: SimpleNamespace(runtime_data=runtime)
         ),
         states=SimpleNamespace(

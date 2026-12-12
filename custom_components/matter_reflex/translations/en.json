@@ -120,6 +120,10 @@
         "config_entry_id": {
           "name": "Integration",
           "description": "The loaded Matter Reflex integration to retire."
+        },
+        "acknowledge_removed_peers": {
+          "name": "Permanently removed peers",
+          "description": "On retry, enter all listed decimal node IDs separated by commas only after verifying permanent removal. You accept that permissions may still exist."
         }
       }
     },
@@ -138,8 +142,20 @@
     "entry_not_loaded": {
       "message": "Select a loaded Matter Reflex integration."
     },
+    "removal_timeout": {
+      "message": "Timed out waiting for synchronization or permission cleanup. Retirement remains enabled. Keep the integration installed, check device connectivity and retry."
+    },
     "removal_failed": {
       "message": "Removal was not confirmed. Leave Matter Reflex installed, reconnect the board and its peers, then retry Prepare for removal. Retirement remains enabled. The reported error was {error}."
+    },
+    "invalid_acknowledgement": {
+      "message": "Run Prepare for removal first. On retry, enter the listed decimal node IDs once each, separated by commas."
+    },
+    "removed_peers": {
+      "message": "Cleanup remains unverified for Matter nodes {nodes}. Restore connectivity and retry. Only if you have confirmed permanent removal, retry with these exact IDs in Permanently removed peers to accept the outstanding risk."
+    },
+    "commissioned_peer": {
+      "message": "A commissioned peer still has unresolved permissions. Reconnect it and retry without an acknowledgement."
     }
   }
 }

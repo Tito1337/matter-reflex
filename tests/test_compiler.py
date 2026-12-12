@@ -240,7 +240,7 @@ async def test_cover_compile_checks_real_registry_and_acl(
     runtime = SimpleNamespace(adapter=SimpleNamespace(matter_client=client))
     hass = SimpleNamespace(
         config_entries=SimpleNamespace(
-            async_entries=lambda _: [],
+            async_entries=lambda _, include_disabled=True: [],
             async_get_entry=lambda _: SimpleNamespace(runtime_data=runtime)
         ),
         states=SimpleNamespace(

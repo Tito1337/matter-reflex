@@ -8,6 +8,8 @@ You still configure your automations in Home Assistant. Reflex copies the suppor
 
 [Get started](#installation) · [Network modes](#thread-wi-fi-and-dual-mode) · [ESPHome installation guide](examples/README.md) · [Add Reflex to your ESPHome node](docs/esphome-component.md) · [Troubleshooting](docs/troubleshooting.md)
 
+**Upgrading with multiple boards on one fabric?** [Assign each fallback rule before upgrading](CHANGELOG.md#breaking-change-for-multiple-boards) to keep outage protection.
+
 ## Why "Reflex"?
 
 Think of Home Assistant as the brain of your home. It handles the complex decisions, but switching a light shouldn't always need the brain's involvement.
