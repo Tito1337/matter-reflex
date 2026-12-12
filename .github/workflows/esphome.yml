@@ -6,6 +6,7 @@ on:
       - "examples/**"
       - "firmware/partitions.csv"
       - "tools/check-esphome"
+      - "tests/lab/c6/dataset.py"
       - "dev"
       - ".github/workflows/esphome.yml"
   workflow_dispatch:
@@ -15,6 +16,10 @@ on:
         type: choice
         default: xiao-esp32c6-ota
         options: [xiao-esp32c6-ota, xiao-esp32c6-existing-ota, extend-node, xiao-networks-device-builder, thread, wifi, combined, all]
+
+concurrency:
+  group: esphome-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

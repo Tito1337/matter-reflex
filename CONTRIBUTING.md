@@ -16,7 +16,7 @@ CI scans the commit history on pushes and pull requests. It reports the file, li
 
 ## Start with the ESPHome example
 
-From a Linux checkout with Bash and rootless Podman, validate the [example node](examples/extend-node.yaml) and its downstream text sensor. The helper pulls the current stable ESPHome toolchain on first use, generates disposable credentials and cleans up its temporary build. You can run it without a board or access to a household Thread network.
+From a Linux checkout with Bash and rootless Podman, validate the [example node](examples/extend-node.yaml) and its downstream text sensor. The helper pulls the current stable ESPHome toolchain on first use, generates disposable credentials and cleans up its temporary build. CI intentionally tracks the current stable ESPHome and Home Assistant images to catch upstream compatibility regressions. Record the exact tested versions for releases. You can run it without a board or access to a household Thread network.
 
 ```sh
 tools/check-esphome
@@ -75,10 +75,10 @@ If you change the firmware or SDK, also build the application for the microcontr
 
 | When | What runs | How to run it |
 | --- | --- | --- |
-| Pull requests and pushes to `main` | One Linux job runs pytest, lint, the host C++ engine, Matter lease and sensor contracts, and the in-memory peer smoke test. New commits cancel superseded runs on the same PR. | [Project checks](.github/workflows/checks.yml) |
-| HA commissioning or controller recovery changes | A disposable Home Assistant commissions both peers and exercises their automations across a Matter Server restart. | `./dev lab smoke-ha` after building the HA test image, or use the nightly run or manually select the checkbox in **Project checks**. |
-| Firmware ownership, Thread or takeover changes | The actual C6 firmware runs on virtual Thread. Choose direct, fallback, advanced or all three. | `./dev lab takeover --mode direct` or the weekly and manual [ESP32-C6 firmware workflow](.github/workflows/firmware.yml). |
-| ESPHome build or packaging changes | Compile an individual profile or all seven workflow profiles. | `tools/check-esphome compile extend-node` or the manual [ESPHome workflow](.github/workflows/esphome.yml). |
+| Pull requests, pushes to `main`, nightly at 03:23 UTC, and manual runs | One Linux job runs pytest with branch coverage for the HA integration, writes the coverage report to the job summary, and runs lint, the host C++ engine, Matter lease and sensor contracts, and the in-memory peer smoke test. New commits cancel superseded runs for the same event and ref. | [Project checks](.github/workflows/checks.yml) |
+| HA commissioning or controller recovery changes | The nightly job also commissions both peers through a disposable Home Assistant and exercises their automations across a Matter Server restart. Manual runs can select the HA commissioning checkbox. | `./dev lab smoke-ha` after building the HA test image, or [Project checks](.github/workflows/checks.yml). |
+| Firmware ownership, Thread or takeover changes | Weekly on Sunday at 02:41 UTC, the actual C6 firmware runs on virtual Thread in direct, fallback and advanced modes. Manual runs select a mode (or all three) and Thread, Wi-Fi or combined transport. | `./dev lab takeover --mode direct` or the [ESP32-C6 firmware workflow](.github/workflows/firmware.yml). |
+| ESPHome component, example, partition, helper, dataset generator, development wrapper or workflow changes | Matching pull requests validate Thread, Wi-Fi, combined and extension configurations, then compile the XIAO OTA profile. New commits cancel superseded runs on the same PR. Manual runs compile one selected profile or all seven workflow profiles and run independently. | `tools/check-esphome compile extend-node` or the [ESPHome workflow](.github/workflows/esphome.yml). |
 
 For local builds and the hardware verification sequence see the [XIAO profiles](examples/README.md).
 
