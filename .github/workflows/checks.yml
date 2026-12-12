@@ -1,5 +1,7 @@
 name: Project checks
 on:
+  schedule:
+    - cron: "23 3 * * *"
   push:
     branches: [main]
   pull_request:
@@ -20,7 +22,7 @@ permissions:
 jobs:
   integration-and-engine:
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.ha_smoke && 30 || 15 }}
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.ha_smoke) && 30 || 15 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,8 +31,11 @@ jobs:
         run: ./dev ha-build
       - name: Test the integration and lint Python
         run: |
-          ./dev ha python -m pytest -q
-          ./dev ha ruff check custom_components/matter_reflex tests tools/board_console.py
+          ./dev ha python -m coverage run --branch --source=custom_components/matter_reflex -m pytest -q
+          ./dev ha python -m coverage report -m > coverage.txt
+          cat coverage.txt
+          sed "s/^/    /" coverage.txt >> "$GITHUB_STEP_SUMMARY"
+          ./dev ha ruff check custom_components components examples/demo_components tests tools
       - name: Decode and execute the integration's rules with the firmware engine
         shell: bash
         run: |
@@ -43,5 +48,5 @@ jobs:
       - name: Verify the outage lab peers, gestures and authenticated command receipts
         run: ./dev lab smoke
       - name: Commission virtual peers and exercise the Home Assistant automations
-        if: github.event_name == 'workflow_dispatch' && inputs.ha_smoke
+        if: github.event_name == 'schedule' || inputs.ha_smoke
         run: ./dev lab smoke-ha

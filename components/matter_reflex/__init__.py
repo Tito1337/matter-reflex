@@ -1,9 +1,9 @@
 """Run the Matter Reflex peer and lease engine inside ESPHome."""
 
-from esphome import automation
 import esphome.codegen as cg
 import esphome.config_validation as cv
 import esphome.final_validate as fv
+from esphome import automation
 from esphome.components import binary_sensor, sensor
 from esphome.components.esp32 import (
     add_idf_sdkconfig_option,

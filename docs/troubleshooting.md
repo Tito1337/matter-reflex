@@ -21,11 +21,6 @@ or disabling and enabling its entry reruns setup in the same Python process.
 For changes to a labeled automation, save it in Home Assistant and allow
 Reflex to resynchronize. A Core restart is unnecessary for those changes.
 
-Before the next integration release, investigate how other Home Assistant
-custom integrations apply Python updates while Core stays online. Prefer a
-supported update method that can demonstrate a change in behavior from the
-new code in a test instance while the same Core process keeps running.
-
 ## Migrating an HTTP connection
 
 The HTTP client, firmware listener and transfer-key field have been removed. Install the encrypted ESPHome management profile and add its connection to Home Assistant. Then update the integration, restart Core and reconfigure the Matter Reflex entry to select the encrypted board. Follow the [ordered migration steps](../examples/README.md#upgrade-an-http-installation). Existing commissioning data and rules can be retained.

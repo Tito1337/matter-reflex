@@ -28,7 +28,7 @@ Run the firmware regression locally on Linux x86-64 or AArch64. Select one mode 
 ./dev lab takeover --mode all
 ```
 
-For a hosted run, select **Actions → ESP32-C6 firmware → Run workflow** and choose a mode. The menu defaults to direct. The full emulator runs only on request.
+For a hosted run, select **Actions → ESP32-C6 firmware → Run workflow** and choose a mode. The menu defaults to direct. The weekly workflow exercises all three modes on virtual Thread. Other topologies can be selected manually.
 
 Each run builds the HA test image from the upstream `stable` image. The first run downloads a checksum-pinned ESP-EMU release, builds this checkout’s ESP32-C6 firmware and builds ESP-IDF’s OpenThread border router example. Later runs reuse the builds under `firmware/build`. The host needs Python 3, rootless Podman with IPv6 networking, and a usable `/dev/net/tun`. The TAP and IPv6 route settings belong to a disposable container network namespace. Each run generates fresh factory data, fabric credentials and a Home Assistant instance. No board, USB forwarding, household credentials or live HA instance is required.
 
