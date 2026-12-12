@@ -11,3 +11,5 @@ factory_partition.bin
 onboarding_codes.csv
 nvs_partition.csv
 .env
+
+.coverage

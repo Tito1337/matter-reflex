@@ -74,3 +74,32 @@ async def test_diagnostics_when_status_is_unavailable(loaded):
         "rules_synchronized": None,
         "reported_rule_results_since_boot": None,
     }
+
+
+@pytest.mark.asyncio
+async def test_sensor_platform_tracks_outage_and_counter_reset(monkeypatch):
+    from datetime import UTC, datetime
+
+    from custom_components.matter_reflex import entity, sensor
+
+    monkeypatch.setattr(entity, "get_node_device_identifier", lambda *_: ("matter", "test"))
+    entry = SimpleNamespace(unique_id="fabric-node")
+    rt = entry.runtime_data = SimpleNamespace(
+        entry=entry,
+        client=lambda: SimpleNamespace(server_info=None),
+        node=31,
+        status=None,
+        last_sync=None,
+    )
+    added = []
+    await sensor.async_setup_entry(None, entry, added.extend)
+    counter, last = added
+    assert not counter.available and counter.native_value is None
+    assert last.native_value is None
+    rt.status = {"executions": 5}
+    rt.last_sync = datetime.now(UTC)
+    assert counter.available and counter.native_value == 5
+    rt.status = None
+    assert not counter.available and last.native_value == rt.last_sync
+    rt.status = {"executions": 0}
+    assert counter.available and counter.native_value == 0

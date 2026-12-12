@@ -1,5 +1,13 @@
 name: ESPHome firmware and extension example
 on:
+  pull_request:
+    paths:
+      - "components/**"
+      - "examples/**"
+      - "firmware/partitions.csv"
+      - "tools/check-esphome"
+      - "dev"
+      - ".github/workflows/esphome.yml"
   workflow_dispatch:
     inputs:
       profile:
@@ -17,11 +25,17 @@ jobs:
     timeout-minutes: 90
     strategy:
       matrix:
-        profile: ${{ fromJSON(inputs.profile == 'all' && '["xiao-esp32c6-ota","xiao-esp32c6-existing-ota","extend-node","xiao-networks-device-builder","thread","wifi","combined"]' || format('["{0}"]', inputs.profile)) }}
+        profile: ${{ fromJSON(inputs.profile == 'all' && '["xiao-esp32c6-ota","xiao-esp32c6-existing-ota","extend-node","xiao-networks-device-builder","thread","wifi","combined"]' || format('["{0}"]', inputs.profile || 'xiao-esp32c6-ota')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Validate network profiles and extension on pull requests
+        if: github.event_name == 'pull_request'
+        run: |
+          for profile in thread wifi combined extend-node; do
+            tools/check-esphome config "$profile"
+          done
       - name: Compile and link with disposable credentials
         env:
           ESPHOME_PROFILE: ${{ matrix.profile }}

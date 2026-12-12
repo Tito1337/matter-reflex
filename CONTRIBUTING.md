@@ -16,7 +16,7 @@ CI scans the commit history on pushes and pull requests. It reports the file, li
 
 ## Start with the ESPHome example
 
-From a Linux checkout with Bash and rootless Podman, validate the [example node](examples/extend-node.yaml) and its downstream text sensor. The helper pulls the pinned toolchain on first use, generates disposable credentials and cleans up its temporary build. You can run it without a board or access to a household Thread network.
+From a Linux checkout with Bash and rootless Podman, validate the [example node](examples/extend-node.yaml) and its downstream text sensor. The helper pulls the current stable ESPHome toolchain on first use, generates disposable credentials and cleans up its temporary build. You can run it without a board or access to a household Thread network.
 
 ```sh
 tools/check-esphome
@@ -35,7 +35,7 @@ To validate the fresh-board configuration, run `tools/check-esphome config xiao-
 | Supported HA automations, permissions or lease renewal | [Compiler](custom_components/matter_reflex/compiler.py), [ACL handling](custom_components/matter_reflex/acl.py) and [HA runtime](custom_components/matter_reflex/runtime.py) |
 | Rule format shared by Python and C++ | [Wire format](custom_components/matter_reflex/wire.py) and [contract tests](tests/contract/) |
 
-Send feature and bug-fix pull requests to `main`. ESPHome is the firmware development path. To reproduce the last standalone baseline in a separate checkout, run `git worktree add --detach ../matter-reflex-standalone standalone-v1.3.0`.
+Send feature and bug-fix pull requests to `main`. ESPHome is the firmware development path. To reproduce the last standalone baseline in a separate checkout, run `git worktree add --detach ../matter-reflex-standalone 0e9c56b4fe3036556d6ad686c24dd8ca7d0d0703`.
 
 The standalone build remains available during migration. Before retiring it, record a fresh XIAO commissioning, an encrypted OTA update over Thread that preserves the same node and rules, and a physical button controlling its target during a Matter Server outage on that installation. [Hardware procedure and observations](examples/README.md#thread-ota)
 
@@ -48,7 +48,7 @@ From a Linux checkout with rootless Podman, build the Home Assistant test image 
 ```sh
 ./dev ha-build
 ./dev ha python -m pytest -q
-./dev ha ruff check custom_components/matter_reflex tests tools/board_console.py
+./dev ha ruff check custom_components components examples/demo_components tests tools
 ```
 
 Run the contract test in Bash to check that the two components agree. The first command in the pipeline uses the integration’s Python compiler to compile the README example and three additional actions. The second runs the C++ engine on your development machine to decode and execute those rules. The test covers a 64-bit Matter identifier, a negative brightness step, a shade set to 75%, and a native toggle with unknown target state.
@@ -76,9 +76,9 @@ If you change the firmware or SDK, also build the application for the microcontr
 | When | What runs | How to run it |
 | --- | --- | --- |
 | Pull requests and pushes to `main` | One Linux job runs pytest, lint, the host C++ engine, Matter lease and sensor contracts, and the in-memory peer smoke test. New commits cancel superseded runs on the same PR. | [Project checks](.github/workflows/checks.yml) |
-| HA commissioning or controller recovery changes | A disposable Home Assistant commissions both peers and exercises their automations across a Matter Server restart. | `./dev lab smoke-ha` after building the HA test image, or manually select the checkbox in **Project checks**. |
-| Firmware ownership, Thread or takeover changes | The actual C6 firmware runs on virtual Thread. Choose direct, fallback, advanced or all three. | `./dev lab takeover --mode direct` or the manual [ESP32-C6 firmware workflow](.github/workflows/firmware.yml). |
-| ESPHome build or packaging changes | Compile one OTA profile, the extension example, or all three. | `tools/check-esphome compile extend-node` or the manual [ESPHome workflow](.github/workflows/esphome.yml). |
+| HA commissioning or controller recovery changes | A disposable Home Assistant commissions both peers and exercises their automations across a Matter Server restart. | `./dev lab smoke-ha` after building the HA test image, or use the nightly run or manually select the checkbox in **Project checks**. |
+| Firmware ownership, Thread or takeover changes | The actual C6 firmware runs on virtual Thread. Choose direct, fallback, advanced or all three. | `./dev lab takeover --mode direct` or the weekly and manual [ESP32-C6 firmware workflow](.github/workflows/firmware.yml). |
+| ESPHome build or packaging changes | Compile an individual profile or all seven workflow profiles. | `tools/check-esphome compile extend-node` or the manual [ESPHome workflow](.github/workflows/esphome.yml). |
 
 For local builds and the hardware verification sequence see the [XIAO profiles](examples/README.md).
 
@@ -115,3 +115,11 @@ peer Repair grace period when changing the monitoring loops.
 Include the versions of Home Assistant Core, Matter Server, the integration, and the firmware. Give the source and target device models, describe the gesture, and explain what you expected and what actually happened. A minimal automation with anonymized entity IDs often helps others reproduce the problem. For an outage, include the Reflex mode during the press and the change in the execution counter. [Open an issue](https://github.com/Tito1337/matter-reflex/issues)
 
 Keep flash dumps, API keys, Thread datasets, and pairing codes out of issues and commits. They can expose private information. Redact device identifiers and household names from log excerpts as well. The [troubleshooting guide](docs/troubleshooting.md) lists the observations to include.
+
+## Release checklist
+
+- Record the integration version, firmware SoftwareVersion, ESPHome package revision, supported rule formats and exact tested HA, Matter Server and ESPHome versions.
+- Run Project checks with HA commissioning, compile all workflow profiles and exercise the takeover modes. Review the scheduled runs for regressions.
+- Verify both checkout and pinned Device Builder installation paths. Check the package and component references resolve to the intended revisions.
+- Record hardware evidence separately, including upgrade, rollback, preserved commissioning, handback and any untested capabilities.
+- Update the compatibility notes and changelog. Review the release diff for private files, tag the verified commit and publish the matching release notes.

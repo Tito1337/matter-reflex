@@ -116,10 +116,13 @@ The **Thread installation below** needs Home Assistant with Matter, a working Th
 For an outage test in fallback mode, take HA or Matter Server offline and wait for the takeover LED before pressing the button. [Home Assistant quick start](docs/quickstart.en.md)
 
 ## How failover works
+[Architecture, ownership and execution limits](docs/architecture.md)
 
 Home Assistant renews a ten-second lease on the ESP every four seconds. The ESP stays subscribed to its buttons and sensors in both modes. Direct rules run on the ESP whether HA is online or offline; fallback rules begin running after the lease expires. When communication returns, fallback rules hand control back to HA. In direct mode, HA can take over if it loses contact with the ESP.
 
 Rules are stored in the ESP's nonvolatile memory, and known peer addresses are cached to help it reconnect after a restart. Rule synchronization uses encrypted management, and device commands use authenticated Matter sessions.
+
+In direct mode, losing the target alone does not return control to HA. Check **Peers connected** as well as **Synchronized**. Multi-target commands can succeed independently, and the ESP does not reproduce HA queueing or action ordering.
 
 Failover takes time: a trigger during the detection interval can be missed. During a handoff or an asymmetric network failure, both controllers may act on the same trigger, so duplicate commands are possible. Updates and disabling take effect on the ESP after a successful synchronization. **Synchronized** and **Repairs** show whether your latest changes have reached it.
 
