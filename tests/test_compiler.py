@@ -236,10 +236,11 @@ async def test_cover_compile_checks_real_registry_and_acl(
             },
         ),
     ]
-    client = SimpleNamespace(server_info=object(), get_nodes=lambda: nodes)
+    client = SimpleNamespace(server_info=SimpleNamespace(compressed_fabric_id=2), get_nodes=lambda: nodes)
     runtime = SimpleNamespace(adapter=SimpleNamespace(matter_client=client))
     hass = SimpleNamespace(
         config_entries=SimpleNamespace(
+            async_entries=lambda _, include_disabled=True: [],
             async_get_entry=lambda _: SimpleNamespace(runtime_data=runtime)
         ),
         states=SimpleNamespace(

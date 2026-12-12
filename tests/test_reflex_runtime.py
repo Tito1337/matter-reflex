@@ -167,6 +167,7 @@ async def test_final_snapshot_after_persisting_intent():
 @pytest.mark.parametrize("state", [CoreState.starting, CoreState.stopping])
 async def test_no_lease_or_sync_outside_running(state, monkeypatch):
     runtime = Runtime.__new__(Runtime)
+    runtime.sync_lock = asyncio.Lock()
     runtime.hass = SimpleNamespace(state=state, is_running=True)
     runtime.client = Mock(
         side_effect=AssertionError("Contacted Matter during startup/shutdown")
@@ -185,6 +186,7 @@ async def test_matter_disconnect_cancellation_retries_but_unload_stops(monkeypat
     from custom_components.matter_reflex.runtime import Runtime
 
     runtime = Runtime.__new__(Runtime)
+    runtime.sync_lock = asyncio.Lock()
     tries = 0
 
     async def worker():
@@ -244,6 +246,7 @@ async def test_permission_change_reconciles_with_same_rule_image(monkeypatch):
     from custom_components.matter_reflex.wire import digest
 
     runtime = Runtime.__new__(Runtime)
+    runtime.sync_lock = asyncio.Lock()
     runtime.hass = SimpleNamespace(state=CoreState.running)
     runtime.entry = SimpleNamespace(
         entry_id="reflex", data={"matter_entry_id": "matter"}
@@ -257,6 +260,7 @@ async def test_permission_change_reconciles_with_same_rule_image(monkeypatch):
     runtime.images = SimpleNamespace(prepare=AsyncMock(), maps={})
     runtime.direct_mask = 0
     runtime.clear_issue = Mock()
+    runtime.notify = Mock()
     runtime.acl_synced = False
     runtime.synced_permissions = None
 
@@ -280,7 +284,7 @@ async def test_permission_change_reconciles_with_same_rule_image(monkeypatch):
         integration,
         "async_compile",
         AsyncMock(
-            side_effect=[Compilation(image, {}, p) for p in (before, before, after)]
+            side_effect=[Compilation(image, {}, p) for p in (before, before, after, after)]
         ),
     )
 
@@ -297,3 +301,164 @@ async def test_permission_change_reconciles_with_same_rule_image(monkeypatch):
     assert runtime.acls.reconcile.await_args_list[1].args == (client, after)
     assert runtime.acls.reconcile.await_args_list[1].kwargs == {"prune": True}
     runtime.transfer.assert_not_awaited()
+    # A stale snapshot followed by a matching refresh needs a fresh proof.
+    runtime.status = None
+    runtime.acls.reconcile.reset_mock()
+    await runtime.sync()
+    assert runtime.acls.reconcile.await_count == 2
+    assert runtime.rules_synchronized
+
+
+@pytest.mark.asyncio
+async def test_failed_prune_never_publishes_success_before_backoff(monkeypatch):
+    from custom_components.matter_reflex import runtime as integration
+    from custom_components.matter_reflex.compiler import Compilation
+    from custom_components.matter_reflex.wire import digest, encode
+
+    rt = Runtime.__new__(Runtime)
+    rt.sync_lock = asyncio.Lock()
+    rt.hass = SimpleNamespace(state=CoreState.running)
+    rt.entry = SimpleNamespace(entry_id="board", data={"matter_entry_id": "matter"})
+    rt.node = SUBJECT
+    rt.client = Mock()
+    rt.activity = Mock(rules={})
+    rt.images = SimpleNamespace(prepare=AsyncMock(), maps={})
+    rt.direct_mask = 0
+    rt.target_hash = "a" * 64
+    rt.status = {"hash": rt.target_hash}
+    rt.acl_synced = True
+    rt.synced_permissions = {15: {(1, 6, 3)}}
+    rt.dirty = asyncio.Event()
+    rt.dirty.set()
+    rt.issue = Mock()
+    events = []
+    rt.notify = lambda: events.append(rt.rules_synchronized)
+    image = encode([])
+
+    async def transfer(client, payload):
+        assert payload == image
+        rt.status = {"hash": digest(payload)}
+        rt.notify()
+
+    async def reconcile(client, permissions, prune):
+        if prune:
+            assert rt.rules_synchronized is False
+            raise ReflexError("peer offline")
+
+    async def backoff(delay):
+        assert delay == integration.RETRY_INTERVAL
+        events.append("sleep")
+        raise asyncio.CancelledError
+
+    rt.monitor = SimpleNamespace(
+        online=True, ready_hash=None, refresh=AsyncMock(side_effect=lambda _: rt.status)
+    )
+    rt.acls = SimpleNamespace(reconcile=reconcile)
+    rt.transfer = transfer
+    monkeypatch.setattr(integration, "is_reflex", lambda _: True)
+    monkeypatch.setattr(integration.ir, "async_get", lambda _: SimpleNamespace(issues={}))
+    monkeypatch.setattr(integration, "async_compile", AsyncMock(return_value=Compilation(image, {}, {})))
+    monkeypatch.setattr(asyncio, "sleep", backoff)
+    with pytest.raises(asyncio.CancelledError):
+        await rt._sync_loop()
+    rt.issue.assert_called_once_with("sync", "peer offline")
+    assert events == [False, False, False, "sleep"]
+
+
+@pytest.mark.asyncio
+async def test_retirement_waits_for_previous_transfer_and_survives_restart(monkeypatch, tmp_path):
+    from homeassistant.core import HomeAssistant
+
+    from custom_components.matter_reflex import runtime as integration
+    from custom_components.matter_reflex.compiler import Compilation
+    from custom_components.matter_reflex.wire import Rule, digest, encode
+
+    hass = HomeAssistant(str(tmp_path))
+    hass.state = CoreState.running
+    entry = SimpleNamespace(
+        entry_id="test", data={"matter_entry_id": "matter", "node_id": SUBJECT, "fabric": 2}
+    )
+    client, store = Device(), MemoryStore()
+    client.get_node = lambda _: SimpleNamespace(available=True)
+    monkeypatch.setattr(integration, "is_reflex", lambda _: True)
+    monkeypatch.setattr(integration.ir, "async_get", lambda _: SimpleNamespace(issues={}))
+    image = encode([Rule(1, 21, 1, 1, 0, 15, 1, 1)])
+    compile_rules = AsyncMock(return_value=Compilation(image, {}, {15: {(1, 6, 3)}}))
+    monkeypatch.setattr(integration, "async_compile", compile_rules)
+    installed = [encode([])]
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def transfer(_, payload):
+        if payload == image:
+            started.set()
+            await release.wait()
+        installed.append(payload)
+
+    async def make_runtime():
+        rt = Runtime(hass, entry)
+        rt.notify = rt.clear_issue = Mock()
+        rt.client = lambda: client
+        rt.acls = AclManager(store, SUBJECT)
+        await rt.acls.load()
+        rt.monitor.client = client
+        rt.transfer = transfer
+        rt.images.prepare = AsyncMock()
+        rt.read_status = AsyncMock(
+            side_effect=lambda _: {"hash": digest(installed[-1]), "executions": 0}
+        )
+        return rt
+
+    rt = await make_runtime()
+    initial = asyncio.create_task(rt.sync())
+    async with asyncio.timeout(3):
+        await started.wait()
+        entry.data["retiring"] = True
+        removal = asyncio.create_task(rt.sync())
+        await asyncio.sleep(0)
+        assert not removal.done()
+        release.set()
+        await asyncio.gather(initial, removal)
+    assert installed == [encode([]), image, encode([])]
+    assert rt.rules_synchronized and client.rows == [ADMIN] and not store.value
+    restarted = await make_runtime()
+    await restarted.sync()
+    assert restarted.rules_synchronized and installed[-1] == encode([])
+    compile_rules.assert_awaited_once()
+
+    # Exercise the actual service and permission ledger across resume,
+    # permanent peer removal, acknowledgement and a returning device.
+    from homeassistant.config_entries import ConfigEntryState
+    from homeassistant.exceptions import ServiceValidationError
+
+    from custom_components.matter_reflex import async_setup
+
+    entry.domain = "matter_reflex"
+    entry.state = ConfigEntryState.LOADED
+    entry.runtime_data = restarted
+    entry.setup_lock = asyncio.Lock()
+    hass.config_entries = SimpleNamespace(
+        async_get_entry=lambda _: entry,
+        async_update_entry=lambda selected, data: setattr(selected, "data", data),
+    )
+    assert await async_setup(hass, {})
+
+    async def call(name, **fields):
+        await hass.services.async_call(
+            entry.domain, name, {"config_entry_id": entry.entry_id, **fields}, blocking=True
+        )
+
+    await call("resume")
+    assert restarted.dirty.is_set()
+    await restarted.sync()
+    assert installed[-1] == image and store.value["15"]["owned"]
+    client.get_nodes = lambda: [SimpleNamespace(node_id=SUBJECT)]
+    with pytest.raises(ServiceValidationError) as missing:
+        await call("prepare_removal")
+    assert missing.value.translation_placeholders["nodes"] == "15"
+    assert installed[-1] == encode([]) and store.value["15"]["owned"]
+    await call("prepare_removal", acknowledge_removed_peers="15")
+    assert store.value["15"]["owned"] and client.rows != [ADMIN]
+    client.get_nodes = lambda: [SimpleNamespace(node_id=15)]
+    await restarted.sync()
+    assert not store.value and client.rows == [ADMIN]

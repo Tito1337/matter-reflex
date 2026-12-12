@@ -93,7 +93,7 @@ async def test_registry_sensor_to_light(
     lamp = node(
         42, {"1/29/0": [{"0": 256, "1": 1}], "1/6/0": False, "1/6/65529": [0, 1]}
     )
-    client = SimpleNamespace(server_info=object(), get_nodes=lambda: [source, lamp])
+    client = SimpleNamespace(server_info=SimpleNamespace(compressed_fabric_id=2), get_nodes=lambda: [source, lamp])
     runtime = SimpleNamespace(adapter=SimpleNamespace(matter_client=client))
 
     def entry(domain, uid):
@@ -139,6 +139,7 @@ async def test_registry_sensor_to_light(
     }
     hass = SimpleNamespace(
         config_entries=SimpleNamespace(
+            async_entries=lambda _, include_disabled=True: [],
             async_get_entry=lambda _: SimpleNamespace(runtime_data=runtime)
         ),
         states=SimpleNamespace(

@@ -19,7 +19,7 @@ from homeassistant.helpers.storage import Store
 from . import native
 from .acl import AclManager
 from .activity import Activity
-from .compiler import async_compile, direct_mask
+from .compiler import Compilation, async_compile, direct_mask
 from .connectivity import PeerConnectivity
 from .const import DOMAIN, HEARTBEAT_SECONDS
 from .ownership import OwnershipImages, lease_for
@@ -70,6 +70,8 @@ class Runtime:
         )
         self.signal = f"{DOMAIN}_{entry.entry_id}"
         self.dirty = asyncio.Event()
+        self.sync_lock = asyncio.Lock()
+
         self.dirty.set()
         self.status = None
         self.native_status_readable = False
@@ -344,11 +346,21 @@ class Runtime:
                 )
                 _LOGGER.debug("Synchronization failed", exc_info=True)
                 self.dirty.set()
+                self.notify()
                 # Retry after sleeping even when many registry changes arrive.
                 await asyncio.sleep(RETRY_INTERVAL)
-            self.notify()
+            else:
+                self.notify()
 
-    async def sync(self):
+    async def sync(self, *, force=False):
+        # A removal request must wait for any in-flight image transfer.
+        async with self.sync_lock:
+            if force and self.acl_synced:
+                self.acl_synced = False
+                self.notify()
+            await self._synchronize()
+
+    async def _synchronize(self):
         if self.hass.state is not CoreState.running:
             return
         client = self.client()
@@ -357,12 +369,15 @@ class Runtime:
             raise ReflexError("The Reflex node is offline")
         if not is_reflex(node):
             raise ReflexError("The selected Matter node has no Reflex endpoint")
-        compiled = await async_compile(
-            self.hass,
-            self.entry.data["matter_entry_id"],
-            self.node,
-            self.entry.entry_id,
-        )
+        if self.entry.data.get("retiring"):
+            compiled = Compilation(encode([]), {}, {})
+        else:
+            compiled = await async_compile(
+                self.hass,
+                self.entry.data["matter_entry_id"],
+                self.node,
+                self.entry.entry_id,
+            )
         desired_mask = direct_mask(compiled.activity)
         watched_mask = desired_mask | direct_mask(self.activity.rules)
         if self.direct_mask != watched_mask:
@@ -383,8 +398,14 @@ class Runtime:
             self.acl_synced
             and self.target_hash == expected
             and self.synced_permissions == compiled.permissions
+            and self.rules_synchronized
         )
         self.target_hash = expected
+        # A hash report can arrive before obsolete permissions are pruned.
+        # The previous permission proof belongs only to its original image.
+        if self.acl_synced and not previously_verified:
+            self.acl_synced = False
+            self.notify()
         # A periodic recompile only compares local state. Read back from the
         # peer when bootstrapping, changing rules/permissions or confirming a transfer.
         observed = self.status
@@ -403,6 +424,8 @@ class Runtime:
         if (
             previously_verified
             and observed["hash"] == expected
+            # Recheck the local inventory for returning peers during retirement.
+            and not (self.entry.data.get("retiring") and self.acls.records)
             and self.last_sync
             and (datetime.now(UTC) - self.last_sync).total_seconds() < 3600
         ):

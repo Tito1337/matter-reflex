@@ -6,11 +6,17 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
 from .registry import async_setup_entity_cleanup
+from .removal import async_setup_removal_services
 from .runtime import Runtime
 from .transport import ReflexError
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
+
+
+async def async_setup(hass, config):
+    async_setup_removal_services(hass)
+    return True
 
 
 async def async_setup_entry(hass, entry):

@@ -1,5 +1,6 @@
 """Compile registry-backed Matter outlets independently of the names assigned in HA."""
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -44,6 +45,7 @@ async def compile_plug(
     product="GRILLPLATS",
     vendor=4476,
     data=None,
+    boards=None,
 ):
     def node(node_id, attributes):
         now = datetime.now(UTC)
@@ -65,8 +67,18 @@ async def compile_plug(
         if commands is not None:
             attrs["1/6/65529"] = list(commands)
     target = node(42, attrs)
-    client = SimpleNamespace(server_info=object(), get_nodes=lambda: [source, target])
+    client = SimpleNamespace(
+        server_info=SimpleNamespace(compressed_fabric_id=2),
+        get_nodes=lambda: [source, target],
+    )
     runtime = SimpleNamespace(adapter=SimpleNamespace(matter_client=client))
+    if boards is None:
+        boards = [
+            SimpleNamespace(
+                entry_id=entry_id or "board-a",
+                data={"fabric": 2, "matter_entry_id": "fabric"},
+            )
+        ]
 
     def registered(domain, name, key, **kwargs):
         return SimpleNamespace(
@@ -108,9 +120,19 @@ async def compile_plug(
         cfg["conditions"] = conditions
     if not tagged:
         automation.labels.clear()
+
+    def entries(domain, *, include_disabled=True):
+        if domain != "matter_reflex":
+            return []
+        return [
+            board for board in boards
+            if include_disabled or getattr(board, "disabled_by", None) is None
+        ]
+
     hass = SimpleNamespace(
         config_entries=SimpleNamespace(
-            async_get_entry=lambda _: SimpleNamespace(runtime_data=runtime)
+            async_get_entry=lambda _: SimpleNamespace(runtime_data=runtime),
+            async_entries=entries,
         ),
         states=SimpleNamespace(
             get=lambda _: SimpleNamespace(state="on", attributes={})
@@ -212,7 +234,7 @@ async def test_missing_command_report_does_not_compile_an_empty_image(monkeypatc
 
 @pytest.mark.asyncio
 async def test_reflex_label_alone_selects_fallback(monkeypatch):
-    fallback = await compile_plug(monkeypatch)
+    fallback = await compile_plug(monkeypatch, entry_id="board-a")
     other = await compile_plug(monkeypatch, label_name="Fallback reflex")
     assert ROW.unpack(fallback.image[8:])[7] == 2
     row = next(iter(fallback.activity.values()))
@@ -221,16 +243,57 @@ async def test_reflex_label_alone_selects_fallback(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_labeled_direct_condition_selects_one_esp(monkeypatch):
+@pytest.mark.parametrize("second_matter_entry", ["fabric", "other-matter-entry"])
+@pytest.mark.parametrize("disabled", [None, "user"])
+@pytest.mark.parametrize("retiring", [False, True])
+async def test_label_fallback_requires_selection_with_multiple_boards(
+    monkeypatch, second_matter_entry, disabled, retiring
+):
+    boards = [
+        SimpleNamespace(
+            entry_id="board-a",
+            data={"fabric": 2, "matter_entry_id": "fabric"},
+        ),
+        SimpleNamespace(
+            entry_id="board-b",
+            data={"fabric": 2, "matter_entry_id": second_matter_entry, "retiring": retiring},
+            disabled_by=disabled,
+        ),
+    ]
+    for board in boards:
+        result = await compile_plug(monkeypatch, boards=boards, entry_id=board.entry_id)
+        assert result.image == encode([])
+        assert result.permissions == {} and result.activity == {}
+        assert "Select one ESP" in result.issues["automation.socket"]
+
+
+@pytest.mark.asyncio
+async def test_label_fallback_ignores_boards_on_other_fabrics(monkeypatch):
+    boards = [
+        SimpleNamespace(entry_id="board-a", data={"fabric": 2}),
+        SimpleNamespace(entry_id="board-b", data={"fabric": 3}),
+    ]
+    result = await compile_plug(monkeypatch, boards=boards, entry_id="board-a")
+    assert not result.issues
+    assert ROW.unpack(result.image[8:])[7] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode,operation", [("direct", 0x82), ("fallback", 2)])
+async def test_labeled_condition_selects_one_esp(monkeypatch, mode, operation):
     gate = {
         "condition": "matter_reflex.mode",
-        "options": {"mode": "direct", "esp": "board-a"},
+        "options": {"mode": mode, "esp": "board-a"},
     }
-    cfg = {"conditions": [gate]}
+    boards = [
+        SimpleNamespace(entry_id=board, data={"fabric": 2})
+        for board in ("board-a", "board-b")
+    ]
+    cfg = {"conditions": [gate], "boards": boards}
     first = await compile_plug(monkeypatch, **cfg, entry_id="board-a")
     second = await compile_plug(monkeypatch, **cfg, entry_id="board-b")
     assert first.issues == second.issues == {}
-    assert ROW.unpack(first.image[8:])[7] == 0x82
+    assert ROW.unpack(first.image[8:])[7] == operation
     assert next(iter(first.activity.values())).target == "switch.anything"
     assert second.image == encode([])
     unlabeled = await compile_plug(monkeypatch, **cfg, tagged=False, entry_id="board-a")
@@ -311,6 +374,8 @@ async def test_direct_handoff_requires_accepted_image_and_source(monkeypatch, tm
     )
     hass.config_entries = SimpleNamespace(async_get_entry=lambda _: entry)
     rt.hass, rt.entry, rt.node = hass, entry, 99
+    rt.sync_lock = asyncio.Lock()
+    rt.notify = Mock()
     rt.activity = Activity(rt)
     rt.images = runtime_module.OwnershipImages(hass, entry)
     rt.direct_mask = 0
