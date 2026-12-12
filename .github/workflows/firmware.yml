@@ -1,5 +1,7 @@
 name: ESP32-C6 firmware
 on:
+  schedule:
+    - cron: "41 2 * * 0"
   workflow_dispatch:
     inputs:
       mode:
@@ -33,6 +35,6 @@ jobs:
           fi
       - name: Run selected firmware regression
         env:
-          REFLEX_MODE: ${{ inputs.mode }}
-          REFLEX_TRANSPORT: ${{ inputs.transport }}
+          REFLEX_MODE: ${{ inputs.mode || 'all' }}
+          REFLEX_TRANSPORT: ${{ inputs.transport || 'thread' }}
         run: ./dev lab takeover --mode "$REFLEX_MODE" --transport "$REFLEX_TRANSPORT"
