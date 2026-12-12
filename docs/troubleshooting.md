@@ -13,6 +13,15 @@
 | The counter increases, but the target does not respond | The counter includes failed executions and counts each target’s rule separately. Check the `RuleExecuted` status if your controller exposes it. Local status codes `0x100`, `0x101`, and `0x102` indicate a missing session, an unknown state, and a transport error, respectively. |
 | The XIAO is slow to take over after losing radio connectivity | Check Thread attachment and the peer subscription log. After one confirmed subscription the XIAO can reconnect directly to the saved IPv6 endpoint while discovery is offline. The button and its target each need a working mesh route and a fresh subscription. If an address changed, discovery must find it again. |
 
+## Removing or replacing a board
+
+1. Keep the board, HA, Matter Server and all affected devices online. Record your automation assignments. Disable any ESP-only automations that should stop completely.
+2. In **Developer tools → Actions**, run `matter_reflex.prepare_removal` as an administrator. Select the Matter Reflex entry for the old board. Wait for the action to complete successfully. It requests an empty rule image, verifies its hash and removes permissions managed by this entry. Existing user grants are preserved.
+3. If the action fails, keep the entry. Restore power or connectivity and run the action again. If a peer has been removed from the fabric, its recorded grant may require manual verification. An unreachable board can still run stored rules. Keep it powered off until you can clear it safely.
+4. After success, remove or replace the old handler conditions in HA. Check any advanced automations whose normal handler is None before enabling them again. Delete the Reflex entry and then remove the board from Matter and ESPHome if retiring the hardware.
+
+Preparation persists across reloads. To cancel before deleting the entry, run `matter_reflex.resume` and wait for a fresh synchronization. Deleting the entry directly skips verification. Disabling or reloading the integration preserves stored rules, as does shutting down HA.
+
 ## Loading an integration update
 
 After replacing the Python files under `custom_components/matter_reflex`,

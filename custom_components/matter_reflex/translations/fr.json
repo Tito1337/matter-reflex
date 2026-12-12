@@ -41,6 +41,10 @@
     "lease": {
       "title": "Bail Matter Reflex indisponible",
       "description": "{detail} Vérifiez que la carte utilise le firmware Reflex 1.3.0 ou ultérieur et que ce contrôleur y dispose des droits d’administration. Après une mise à jour du firmware, relancez l’interview de la carte dans le serveur Matter pour détecter le cluster Actions, puis réessayez."
+    },
+    "peers": {
+      "title": "Matter Reflex ne peut pas joindre les appareils requis",
+      "description": "{detail} Synchronisé confirme les règles et les permissions installées, pas la connectivité des appareils. Vérifiez la connexion réseau de la carte, la découverte DNS-SD et les appareils concernés. Pour Thread, vérifiez aussi le proxy de découverte du routeur de bordure. Consultez le journal USB ESPHome pour les erreurs de découverte ou de session. Reflex efface cet avertissement lorsque tous les appareils requis sont abonnés."
     }
   },
   "entity": {
@@ -50,6 +54,9 @@
       },
       "synced": {
         "name": "Synchronisé"
+      },
+      "peers_connected": {
+        "name": "Appareils connectés"
       }
     },
     "sensor": {
@@ -103,6 +110,36 @@
           "name": "Gestionnaire dégradé"
         }
       }
+    }
+  },
+  "services": {
+    "prepare_removal": {
+      "name": "Préparer la suppression",
+      "description": "Arrête l’installation des automatisations, installe des règles vides sur la carte et supprime les permissions gérées sur les appareils. Attendez la réussite de cette action avant de supprimer l’intégration. En cas d’échec, le retrait reste activé. Reconnectez les appareils et réessayez.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Intégration",
+          "description": "L’intégration Matter Reflex chargée à retirer."
+        }
+      }
+    },
+    "resume": {
+      "name": "Reprendre",
+      "description": "Annule le retrait et synchronise à nouveau les automatisations actuelles.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Intégration",
+          "description": "L’intégration Matter Reflex chargée à réactiver."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_loaded": {
+      "message": "Sélectionnez une intégration Matter Reflex chargée."
+    },
+    "removal_failed": {
+      "message": "Le retrait n’a pas été confirmé. Laissez Matter Reflex installé, reconnectez la carte et ses appareils, puis réessayez Préparer la suppression. Le retrait reste activé. Erreur signalée — {error}."
     }
   }
 }

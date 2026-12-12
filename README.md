@@ -46,7 +46,9 @@ On a physical XIAO ESP32-C6, Wi-Fi-only rules ran with HA Core offline. In combi
 | **Direct reflex** | ESP handles the automation | Home Assistant takes over |
 | **Fallback reflex** | Home Assistant handles the automation | ESP takes over |
 
-Give a supported, enabled automation the **reflex** label to use **Fallback reflex**. To use **Direct reflex**, also add an enabled, top-level **Reflex mode** condition under **And if**, select your ESP and choose **Direct reflex**.
+With one board, give a supported, enabled automation the **reflex** label to use **Fallback reflex**. To use **Direct reflex**, also add an enabled, top-level **Reflex mode** condition under **And if**, select your ESP and choose **Direct reflex**.
+
+**Multiple boards on one fabric** require an explicit **Reflex mode** or **Reflex handlers** condition selecting one ESP, including for fallback. Disabled entries still count. Before adding a second board, assign existing rules and check synchronization. Before moving a rule, disable it and confirm the old board has synchronized. An offline board can still execute its stored copy.
 
 For more control, choose **Reflex handlers (advanced)** instead. Set the normal and degraded handlers independently to **Home Assistant**, **ESP** or **None**. For example, keep your full HA routine as usual and create a second, supported automation with the same trigger, **None** as its normal handler and **ESP** as its degraded handler. The simpler rule runs only when HA is unavailable.
 
@@ -114,6 +116,8 @@ The **Thread installation below** needs Home Assistant with Matter, a working Th
 4. **Try the button example.** Apply the **reflex** label, choose your mode, and confirm **Synchronized** with no related **Repairs** issues.
 
 For an outage test in fallback mode, take HA or Matter Server offline and wait for the takeover LED before pressing the button. [Home Assistant quick start](docs/quickstart.en.md)
+
+Before deleting an integration entry, [prepare the board for removal](docs/troubleshooting.md#removing-or-replacing-a-board) to clear autonomous rules and managed permissions.
 
 ## How failover works
 [Architecture, ownership and execution limits](docs/architecture.md)

@@ -44,7 +44,7 @@
     },
     "peers": {
       "title": "Matter Reflex cannot reach required peers",
-      "description": "{detail} Synchronized confirms the installed rules and permissions, not peer connectivity. Check the board\u2019s network connection, DNS-SD discovery, and the affected devices. For Thread, also check the border router\u2019s discovery proxy. Open the ESPHome USB log for discovery or session errors. Reflex clears this warning when every required peer is subscribed."
+      "description": "{detail} Synchronized confirms the installed rules and permissions, not peer connectivity. Check the board’s network connection, DNS-SD discovery, and the affected devices. For Thread, also check the border router’s discovery proxy. Open the ESPHome USB log for discovery or session errors. Reflex clears this warning when every required peer is subscribed."
     }
   },
   "entity": {
@@ -110,6 +110,36 @@
           "name": "Degraded handler"
         }
       }
+    }
+  },
+  "services": {
+    "prepare_removal": {
+      "name": "Prepare for removal",
+      "description": "Stop installing automations, install empty rules on the board, and remove managed peer permissions. Wait for this action to succeed before deleting the integration. A failed attempt keeps retirement enabled. Reconnect devices and retry.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Integration",
+          "description": "The loaded Matter Reflex integration to retire."
+        }
+      }
+    },
+    "resume": {
+      "name": "Resume",
+      "description": "Cancel retirement and synchronize the current automations again.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Integration",
+          "description": "The loaded Matter Reflex integration to resume."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_loaded": {
+      "message": "Select a loaded Matter Reflex integration."
+    },
+    "removal_failed": {
+      "message": "Removal was not confirmed. Leave Matter Reflex installed, reconnect the board and its peers, then retry Prepare for removal. Retirement remains enabled. The reported error was {error}."
     }
   }
 }

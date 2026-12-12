@@ -8,7 +8,7 @@ from fractions import Fraction
 from hashlib import sha256
 from math import ceil, floor
 
-from .const import CLUSTER, ENDPOINT, REFLEX_LABEL, VENDOR
+from .const import CLUSTER, DOMAIN, ENDPOINT, REFLEX_LABEL, VENDOR
 from .policy import FALLBACK, configured_policy
 from .wire import Rule, encode
 
@@ -451,6 +451,11 @@ async def async_compile(
     client = entry.runtime_data.adapter.matter_client
     if client.server_info is None:
         raise RuntimeError("Matter server information is unavailable")
+    configured_boards = [
+        board
+        for board in hass.config_entries.async_entries(DOMAIN)
+        if board.data.get("fabric") == client.server_info.compressed_fabric_id
+    ]
     endpoints = {
         f"{get_device_id(client.server_info, ep)}-{ep.endpoint_id}": (node, ep)
         for node in client.get_nodes()
@@ -664,6 +669,11 @@ async def async_compile(
                 ):
                     continue
                 config = {**config, "conditions": remaining}
+            elif len(configured_boards) > 1:
+                raise ValueError(
+                    "Multiple Matter Reflex boards are configured on this fabric. "
+                    "Select one ESP in a Matter Reflex condition"
+                )
             source_names.clear()
             target_names.clear()
             added = compile_automation(reg.unique_id, config, lookup)

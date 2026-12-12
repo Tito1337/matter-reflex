@@ -1,0 +1,14 @@
+prepare_removal:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: matter_reflex
+resume:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: matter_reflex

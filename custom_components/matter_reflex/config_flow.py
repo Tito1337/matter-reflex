@@ -25,9 +25,10 @@ class ReflexConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if esphome_entry_id is not None:
             data["esphome_entry_id"] = esphome_entry_id
         if self.context.get("source") == config_entries.SOURCE_RECONFIGURE:
-            return self.async_update_reload_and_abort(
-                self._get_reconfigure_entry(), data=data
-            )
+            entry = self._get_reconfigure_entry()
+            if entry.data.get("retiring"):
+                data["retiring"] = True
+            return self.async_update_reload_and_abort(entry, data=data)
         return self.async_create_entry(
             title=f"Matter Reflex ({data['node_id']})", data=data
         )

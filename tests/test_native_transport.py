@@ -455,11 +455,13 @@ async def test_unsupported_lease_cannot_be_bypassed_by_rules_fallback(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_reconfigure_verifies_esphome_board_and_preserves_identity(monkeypatch):
+@pytest.mark.parametrize("retirement", [{}, {"retiring": True}])
+async def test_reconfigure_verifies_esphome_board_and_preserves_identity(monkeypatch, retirement):
     flow, _ = flow_with_node()
     flow.context = {"source": "reconfigure"}
     entry = SimpleNamespace(
         data={
+            **retirement,
             "matter_entry_id": "fabric",
             "node_id": 31,
             "fabric": 42,
@@ -478,6 +480,7 @@ async def test_reconfigure_verifies_esphome_board_and_preserves_identity(monkeyp
     flow.async_update_reload_and_abort.assert_called_once_with(
         entry,
         data={
+            **retirement,
             "matter_entry_id": "fabric",
             "node_id": 31,
             "fabric": 42,
