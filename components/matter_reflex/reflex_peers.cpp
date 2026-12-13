@@ -492,15 +492,7 @@ void dispatch(size_t index, EventNumber number, uint64_t run) {
         reflex_runtime::command_result(rule.id, number, kTransportError, run);
         return;
     }
-    if (reflex::is_cover(command.op)) return;
-    // Invalidate only fields expected to change. Wait for a fresh lamp report
-    // before resolving another relative action against an obsolete value.
-    for (size_t i = 0; i < rule_set->count; ++i) {
-        const auto &other = rule_set->rows[i];
-        if (other.target != rule.target || other.target_ep != rule.target_ep) continue;
-        if (command.op == reflex::kNativeToggle || states[i].on != (command.op != 0)) states[i].on = -1;
-        if (command.op == 3 && states[i].level != command.value) states[i].level = -1;
-    }
+    reflex::invalidate_after_dispatch(*rule_set, states, rule, command);
 }
 
 void Peer::OnEventData(const EventHeader &h, TLV::TLVReader *r, const StatusIB *s) {

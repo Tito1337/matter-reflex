@@ -138,4 +138,17 @@ bool resolve(const Rule &r, State state, Command &cmd) {
     cmd = {3, static_cast<uint8_t>(rounded(r.min_level * 255 + brightness * (r.max_level - r.min_level), 255))};
     return true;
 }
+
+void invalidate_after_dispatch(const Rules &rules, State (&states)[kMaxRules],
+                               const Rule &rule, const Command &command) {
+    if (is_cover(command.op)) return;
+    // Invalidate only fields expected to change. Wait for a fresh lamp report
+    // before resolving another relative action against an obsolete value.
+    for (size_t i = 0; i < rules.count; ++i) {
+        const auto &other = rules.rows[i];
+        if (other.target != rule.target || other.target_ep != rule.target_ep) continue;
+        if (command.op == kNativeToggle || states[i].on != (command.op != 0)) states[i].on = -1;
+        if (command.op == 3 && states[i].level != command.value) states[i].level = -1;
+    }
+}
 }  // namespace reflex

@@ -18,12 +18,18 @@ endpoints = {
     "switch.outlet": Endpoint(41, 1, plug_ops=frozenset({0, 1, 14})),
     "cover.shade": Endpoint(42, 1, cover_ops=frozenset({9})),
     "light.dimmer": Endpoint(43, 1, dimmable=True),
+    "light.raise": Endpoint(44, 1, dimmable=True),
+    "light.lower": Endpoint(45, 1, dimmable=True),
+    "light.legacy_toggle": Endpoint(46, 1),
 }
 rows = compile_automation("readme", example, endpoints.__getitem__)
 for service, entity, data in (
     ("switch.toggle", "switch.outlet", {}),
     ("cover.set_cover_position", "cover.shade", {"position": 75}),
     ("light.turn_on", "light.dimmer", {"brightness_step": -128}),
+    ("light.turn_on", "light.raise", {"brightness_step_pct": 25}),
+    ("light.turn_on", "light.lower", {"brightness_step_pct": -25}),
+    ("light.toggle", "light.legacy_toggle", {}),
 ):
     config = {
         "triggers": example["triggers"],
