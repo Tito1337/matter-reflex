@@ -5,7 +5,7 @@ cd -- "$(dirname -- "$0")/.."
 mode=${1:-config}
 profile=${2:-extend-node}
 case "$mode" in config|compile) ;; *) echo "Expected config or compile" >&2; exit 2;; esac
-case "$profile" in extend-node|xiao-esp32c6|xiao-esp32c6-ota|xiao-esp32c6-existing-ota|xiao-networks-device-builder|thread|wifi|combined) ;;
+case "$profile" in extend-node|xiao-esp32c6|xiao-esp32c6-ota|xiao-esp32c6-existing-ota|xiao-networks-device-builder|thread|wifi|combined|xiao-wifi-improv) ;;
     *) echo "Unknown ESPHome test profile" >&2; exit 2;;
 esac
 
@@ -23,7 +23,7 @@ cp examples/{reflex,xiao-base,xiao-networks,encrypted-api,ota,xiao-esp32c6-manag
     examples/partitions-ota.csv "$scratch/examples"
 
 key=$(head -c 32 /dev/urandom | base64)
-if [[ $profile != wifi ]]; then
+if [[ $profile != wifi && $profile != xiao-wifi-improv ]]; then
     dataset=$(podman --cgroup-manager=cgroupfs run --rm -i --network none --pull=newer \
         --entrypoint python ghcr.io/esphome/esphome:stable - < tests/lab/c6/dataset.py)
     printf "thread_tlv: '%s'\n" "$dataset" > "$scratch/examples/secrets.yaml"
@@ -61,6 +61,22 @@ reject_config() {
         exit 1
     }
 }
+if [[ $profile == xiao-wifi-improv ]]; then
+    source_yaml="$scratch/examples/$profile.yaml"
+    invalid="$scratch/examples/incomplete.yaml"
+    sed '/^  experimental_wifi_onboarding:/d' "$source_yaml" > "$invalid"
+    reject_config "no explicit opt-in" "Matter Reflex requires OpenThread or a Wi-Fi station network"
+    sed '/^  encryption:/d' "$source_yaml" > "$invalid"
+    reject_config "no API encryption" "requires provisioning and encrypted API rules"
+    sed '/^  encryption:/a\    key: !secret reflex_api_key' "$source_yaml" > "$invalid"
+    reject_config "a static key" "Use a runtime API key"
+    sed 's/timeout: 10min/timeout: 1h/' "$source_yaml" > "$invalid"
+    reject_config "an oversized enrollment window" "at most 10 minutes"
+    sed '/^wifi:/a\  ssid: fixture\n  password: test-fixture' "$source_yaml" > "$invalid"
+    reject_config "a configured network" "excludes configured networks"
+    { cat "$source_yaml"; printf '\nota:\n  - platform: esphome\n'; } > "$invalid"
+    reject_config "OTA" "excludes configured networks"
+fi
 if [[ $profile == wifi || $profile == combined ]]; then
     for missing in ssid password; do
         sed "/^  reflex_wifi_$missing:/d" "$scratch/examples/$profile.yaml" > "$scratch/examples/incomplete.yaml"
