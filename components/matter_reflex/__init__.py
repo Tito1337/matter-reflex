@@ -26,6 +26,7 @@ CONFIG_SCHEMA = cv.All(
         cv.GenerateID(): cv.declare_id(ReflexComponent),
         cv.GenerateID("matter_id"): cv.use_id(MatterComponent),
         cv.Optional("api_rules", default=False): cv.boolean,
+        cv.Optional("experimental_wifi_onboarding"): cv.boolean,
         cv.Optional("ready_peers"): sensor.sensor_schema(accuracy_decimals=0, entity_category="diagnostic"),
         cv.Optional("required_peers"): sensor.sensor_schema(accuracy_decimals=0, entity_category="diagnostic"),
         cv.Optional("active"): binary_sensor.binary_sensor_schema(),
@@ -38,10 +39,22 @@ CONFIG_SCHEMA = cv.All(
 
 def final_validate(config):
     full_config = fv.full_config.get()
-    if "openthread" not in full_config and not (full_config.get("wifi") or {}).get("networks"):
+    wifi = full_config.get("wifi") or {}
+    api = full_config.get("api") or {}
+    if config.get("experimental_wifi_onboarding"):
+        if "wifi" not in full_config or "improv_serial" not in full_config or "openthread" in full_config:
+            raise cv.Invalid("Experimental Wi-Fi onboarding requires Wi-Fi and Improv Serial only")
+        if wifi.get("networks") or wifi.get("ap") or "ota" in full_config:
+            raise cv.Invalid("Experimental Wi-Fi onboarding excludes configured networks, AP and OTA")
+        if "provisioning" not in full_config or not config["api_rules"] or "encryption" not in api:
+            raise cv.Invalid("Experimental Wi-Fi onboarding requires provisioning and encrypted API rules")
+        if full_config["provisioning"]["timeout"].total_milliseconds > 600_000:
+            raise cv.Invalid("Set a provisioning timeout of at most 10 minutes")
+        if api["encryption"].get("key") or api["reboot_timeout"].total_milliseconds:
+            raise cv.Invalid("Use a runtime API key and api.reboot_timeout: 0s for Wi-Fi onboarding")
+    elif "openthread" not in full_config and not wifi.get("networks"):
         raise cv.Invalid("Matter Reflex requires OpenThread or a Wi-Fi station network")
-    if config["api_rules"]:
-        api = full_config.get("api") or {}
+    elif config["api_rules"]:
         if not (api.get("encryption") or {}).get("key") or api["reboot_timeout"].total_milliseconds:
             raise cv.Invalid("API rules require an encryption key and api.reboot_timeout: 0s")
     matter = full_config["matter"]
@@ -84,6 +97,8 @@ async def to_code(config):
     await cg.register_component(component, config)
     if config["api_rules"]:
         cg.add_define("USE_REFLEX_API_RULES")
+    if config.get("experimental_wifi_onboarding"):
+        cg.add_define("USE_REFLEX_WIFI_ONBOARDING")
     if "ready_peers" in config:
         ready = await sensor.new_sensor(config["ready_peers"])
         cg.add(component.set_ready_sensor(ready))

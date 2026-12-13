@@ -2,6 +2,9 @@
 #include "reflex_peers.h"
 #include "reflex_runtime.h"
 
+#ifdef USE_REFLEX_WIFI_ONBOARDING
+#include "esphome/components/api/api_server.h"
+#endif
 #include "esphome/core/log.h"
 #include <esp_matter_providers.h>
 #include <esp_heap_caps.h>
@@ -55,6 +58,11 @@ void ReflexComponent::register_endpoints(matter::MatterComponent *parent) {
 
 #ifdef USE_REFLEX_API_RULES
 void ReflexComponent::api_exchange(StringRef fabric, StringRef node, StringRef image, JsonObject reply) {
+#ifdef USE_REFLEX_WIFI_ONBOARDING
+  // ESPHome accepts first-time enrollment before a key exists. Keep both
+  // reads and writes closed until the API switches to keyed connections.
+  if (!api::global_api_server || !api::global_api_server->get_noise_ctx().has_psk()) return;
+#endif
   // An empty payload reads status. A nonempty payload replaces one complete table.
   // Check both Matter identifiers under the same lock as the commit.
   if (fabric.size() != 16 || node.size() != 16 || image.size() > 2 * reflex::kMaxImage || image.size() % 2) return;

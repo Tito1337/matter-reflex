@@ -1,0 +1,42 @@
+# Experimental, fresh XIAO only. Use an isolated test network for enrollment.
+# No OTA service. See docs/wifi-onboarding.md before building.
+packages:
+  board: !include xiao-base.yaml
+
+substitutions:
+  reflex_source: ../components
+
+esphome:
+  min_version: 2026.11.3
+  name_add_mac_suffix: true
+
+esp32:
+  partitions: partitions-ota.csv
+
+wifi:
+  reboot_timeout: 0s
+
+improv_serial:
+
+provisioning:
+  timeout: 10min
+
+# HA supplies the API key on first connection.
+api:
+  encryption:
+  reboot_timeout: 0s
+  actions:
+    - action: reflex_exchange
+      supports_response: only
+      variables:
+        fabric: string
+        node: string
+        image: string
+      then:
+        - api.respond:
+            data: !lambda |-
+              id(reflex_controller).api_exchange(fabric, node, image, root);
+
+matter_reflex:
+  api_rules: true
+  experimental_wifi_onboarding: true
