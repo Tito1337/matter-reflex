@@ -38,4 +38,6 @@ struct Command { uint8_t op; uint16_t value; };
 bool decode(const uint8_t *bytes, size_t len, Rules &out);
 bool matches(const Rule &rule, uint64_t source, uint16_t ep, uint8_t event, uint8_t presses);
 bool resolve(const Rule &rule, State state, Command &command);
+void invalidate_after_dispatch(const Rules &rules, State (&states)[kMaxRules],
+                               const Rule &rule, const Command &command);
 }  // namespace reflex
